@@ -89,6 +89,7 @@ class _ScanMethodSelectionScreenState extends State<ScanMethodSelectionScreen> {
                               child: FemaleGuide3DWidget(
                                 controller: _ariaController,
                                 height: 120,
+                                showSpeechBubble: false,
                               ),
                             ),
                           ),

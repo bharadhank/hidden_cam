@@ -249,6 +249,7 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen> {
                                 controller: _ariaGuideController,
                                 height: 210,
                                 enableTouch: false,
+                                showSpeechBubble: false,
                               ),
                             ],
                           )

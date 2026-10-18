@@ -281,142 +281,151 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   // Step 1: Know your space
   Widget _buildOnboardingStep1() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          // Visual Framing: Female Guide Video / 3D Live
-          if (_use3DPreview)
-            FemaleGuide3DWidget(
-              controller: _guideController,
-              height: 280,
-              enableTouch: true,
-            )
-          else
-            const FemaleGuideVideoWidget(
-              videoAssetPath: 'assets/videos/welcome_guide.mp4',
-              fallbackState: GuideAnimationState.greeting,
-              speechText: "Hello! I'm Aria, your 3D SafeLens guide.",
-              height: 280,
+    return Center(
+      child: SingleChildScrollView(
+        physics: const ClampingScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            // Visual Framing: Female Guide Video / 3D Live
+            if (_use3DPreview)
+              FemaleGuide3DWidget(
+                controller: _guideController,
+                height: 240,
+                enableTouch: true,
+              )
+            else
+              const FemaleGuideVideoWidget(
+                videoAssetPath: 'assets/videos/welcome_guide.mp4',
+                fallbackState: GuideAnimationState.greeting,
+                speechText: "Hello! I'm Aria, your 3D SafeLens guide.",
+                height: 240,
+              ),
+
+            const SizedBox(height: 20),
+
+            const Text(
+              'Know your space.',
+              style: TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.w700,
+                color: AppColors.deepForestGreen,
+                letterSpacing: -0.4,
+              ),
             ),
 
-          const SizedBox(height: 24),
+            const SizedBox(height: 10),
 
-          const Text(
-            'Know your space.',
-            style: TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.w700,
-              color: AppColors.deepForestGreen,
-              letterSpacing: -0.4,
+            const Text(
+              'SafeLens helps you become more aware of your surroundings with gentle clarity.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 14,
+                color: AppColors.textSecondary,
+                height: 1.5,
+              ),
             ),
-          ),
-
-          const SizedBox(height: 10),
-
-          const Text(
-            'SafeLens helps you become more aware of your surroundings with gentle clarity.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 14,
-              color: AppColors.textSecondary,
-              height: 1.5,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
   // Step 2: Check with confidence
   Widget _buildOnboardingStep2() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          if (_use3DPreview)
-            FemaleGuide3DWidget(
-              controller: _guideController,
-              height: 280,
-              enableTouch: true,
-            )
-          else
-            const FemaleGuideVideoWidget(
-              videoAssetPath: 'assets/videos/explaining_guide.mp4',
-              fallbackState: GuideAnimationState.explaining,
-              speechText: "I'll guide you through mindful checks step by step.",
-              height: 280,
+    return Center(
+      child: SingleChildScrollView(
+        physics: const ClampingScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (_use3DPreview)
+              FemaleGuide3DWidget(
+                controller: _guideController,
+                height: 240,
+                enableTouch: true,
+              )
+            else
+              const FemaleGuideVideoWidget(
+                videoAssetPath: 'assets/videos/explaining_guide.mp4',
+                fallbackState: GuideAnimationState.explaining,
+                speechText: "I'll guide you through mindful checks step by step.",
+                height: 240,
+              ),
+
+            const SizedBox(height: 20),
+
+            const Text(
+              'Check with confidence.',
+              style: TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.w700,
+                color: AppColors.deepForestGreen,
+                letterSpacing: -0.4,
+              ),
             ),
 
-          const SizedBox(height: 24),
+            const SizedBox(height: 10),
 
-          const Text(
-            'Check with confidence.',
-            style: TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.w700,
-              color: AppColors.deepForestGreen,
-              letterSpacing: -0.4,
+            const Text(
+              'Follow simple steps to check your surroundings with mindful clarity.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 14,
+                color: AppColors.textSecondary,
+                height: 1.5,
+              ),
             ),
-          ),
-
-          const SizedBox(height: 10),
-
-          const Text(
-            'Follow simple steps to check your surroundings with mindful clarity.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 14,
-              color: AppColors.textSecondary,
-              height: 1.5,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
   // Step 3: Your privacy matters
   Widget _buildOnboardingStep3() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          // Step 3: Interactive 3D Guide showcase
-          FemaleGuide3DWidget(
-            controller: _guideController,
-            height: 280,
-            enableTouch: true,
-            speechText: "100% on-device. Your privacy is paramount.",
-          ),
-
-          const SizedBox(height: 24),
-
-          const Text(
-            'Your privacy matters.',
-            style: TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.w700,
-              color: AppColors.deepForestGreen,
-              letterSpacing: -0.4,
+    return Center(
+      child: SingleChildScrollView(
+        physics: const ClampingScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            // Step 3: Interactive 3D Guide showcase
+            FemaleGuide3DWidget(
+              controller: _guideController,
+              height: 240,
+              enableTouch: true,
+              speechText: "100% on-device. Your privacy is paramount.",
             ),
-          ),
 
-          const SizedBox(height: 10),
+            const SizedBox(height: 20),
 
-          const Text(
-            'All assessments are performed entirely on your device. No camera feeds or room scans leave your phone.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 14,
-              color: AppColors.textSecondary,
-              height: 1.5,
+            const Text(
+              'Your privacy matters.',
+              style: TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.w700,
+                color: AppColors.deepForestGreen,
+                letterSpacing: -0.4,
+              ),
             ),
-          ),
-        ],
+
+            const SizedBox(height: 10),
+
+            const Text(
+              'All assessments are performed entirely on your device. No camera feeds or room scans leave your phone.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 14,
+                color: AppColors.textSecondary,
+                height: 1.5,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

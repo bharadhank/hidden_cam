@@ -100,6 +100,7 @@ class _SafetyStepsScreenState extends State<SafetyStepsScreen> {
                               child: FemaleGuide3DWidget(
                                 controller: _guideController,
                                 height: 110,
+                                showSpeechBubble: false,
                               ),
                             ),
                           ),

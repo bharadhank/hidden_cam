@@ -100,6 +100,7 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
                   controller: _ariaGuideController,
                   height: 180,
                   enableTouch: false,
+                  showSpeechBubble: false,
                 ),
               ),
 

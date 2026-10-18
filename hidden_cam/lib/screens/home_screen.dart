@@ -258,6 +258,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 controller: _ariaGuideController,
                                 height: 150,
                                 enableTouch: false,
+                                showSpeechBubble: false,
                               ),
                             ),
                           ),
