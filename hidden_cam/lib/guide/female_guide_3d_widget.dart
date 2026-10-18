@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_3d_controller/flutter_3d_controller.dart';
 import '../core/theme/app_colors.dart';
@@ -18,6 +20,7 @@ class FemaleGuide3DWidget extends StatefulWidget {
   final double width;
   final bool enableTouch;
   final String? speechText;
+  final bool? showSpeechBubble;
   final bool isReducedMotion;
   final VoidCallback? onTap;
 
@@ -28,6 +31,7 @@ class FemaleGuide3DWidget extends StatefulWidget {
     this.width = double.infinity,
     this.enableTouch = false,
     this.speechText,
+    this.showSpeechBubble,
     this.isReducedMotion = false,
     this.onTap,
   });
@@ -77,15 +81,17 @@ class _FemaleGuide3DWidgetState extends State<FemaleGuide3DWidget>
 
   @override
   Widget build(BuildContext context) {
-    final speech = widget.speechText ?? widget.controller.speechText;
+    final bool isRunningInTest = !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+    final bool showBubble = widget.showSpeechBubble ?? (widget.speechText != null && widget.speechText!.isNotEmpty);
+    final speech = widget.speechText ?? (showBubble ? widget.controller.speechText : null);
 
-    // In case of reduced motion or explicit 3D loading failure, use 2D fallback
-    if (widget.isReducedMotion || _has3DError) {
+    // In case of reduced motion, explicit 3D loading failure, or headless test execution, use 2D fallback
+    if (widget.isReducedMotion || _has3DError || isRunningInTest) {
       return GestureDetector(
         onTap: widget.onTap,
         child: GuideFallbackWidget(
           state: widget.controller.state,
-          speechText: speech,
+          speechText: showBubble ? speech : null,
           height: widget.height,
           width: widget.width,
           isReducedMotion: widget.isReducedMotion,
@@ -96,80 +102,91 @@ class _FemaleGuide3DWidgetState extends State<FemaleGuide3DWidget>
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
-        return GestureDetector(
-          onTap: widget.onTap,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Companion Dialogue Bubble
-              if (speech != null && speech.isNotEmpty)
-                _buildSpeechBubble(speech),
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final bool hasBoundedHeight = constraints.hasBoundedHeight;
 
-              // 3D Canvas
-              SizedBox(
-                height: widget.height,
-                width: widget.width,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    // Model Viewer
-                    Flutter3DViewer(
-                      src: 'assets/avatar/safelens_avatar.glb',
-                      controller: widget.controller.controller,
-                      enableTouch: widget.enableTouch,
-                      activeGestureInterceptor: true,
-                      progressBarColor: AppColors.naturalTeal,
-                      onProgress: (double progress) {
-                        debugPrint('Aria 3D progress: ${(progress * 100).toInt()}%');
-                      },
-                      onLoad: (String modelAddress) {
-                        debugPrint('Aria 3D model loaded: $modelAddress');
-                      },
-                      onError: (String error) {
-                        debugPrint('Aria 3D Viewer error: $error');
-                        if (mounted) {
-                          setState(() {
-                            _has3DError = true;
-                          });
-                          widget.controller.handleLoadError(error);
-                        }
-                      },
-                    ),
+            final Widget modelCanvas = SizedBox(
+              height: hasBoundedHeight ? null : widget.height,
+              width: widget.width,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  // Model Viewer
+                  Flutter3DViewer(
+                    src: 'assets/avatar/safelens_avatar.glb',
+                    controller: widget.controller.controller,
+                    enableTouch: widget.enableTouch,
+                    activeGestureInterceptor: true,
+                    progressBarColor: AppColors.naturalTeal,
+                    onProgress: (double progress) {
+                      debugPrint('Aria 3D progress: ${(progress * 100).toInt()}%');
+                    },
+                    onLoad: (String modelAddress) {
+                      debugPrint('Aria 3D model loaded: $modelAddress');
+                    },
+                    onError: (String error) {
+                      debugPrint('Aria 3D Viewer error: $error');
+                      if (mounted) {
+                        setState(() {
+                          _has3DError = true;
+                        });
+                        widget.controller.handleLoadError(error);
+                      }
+                    },
+                  ),
 
-                    // Subtle loading indicator overlay while model finishes init
-                    if (widget.controller.isLoading && !_has3DError)
-                      Container(
-                        color: AppColors.warmCream.withValues(alpha: 0.7),
-                        child: Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const SizedBox(
-                                width: 32,
-                                height: 32,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.5,
-                                  color: AppColors.naturalTeal,
-                                ),
+                  // Subtle loading indicator overlay while model finishes init
+                  if (widget.controller.isLoading && !_has3DError)
+                    Container(
+                      color: AppColors.warmCream.withValues(alpha: 0.7),
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const SizedBox(
+                              width: 32,
+                              height: 32,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.5,
+                                color: AppColors.naturalTeal,
                               ),
-                              const SizedBox(height: 10),
-                              Text(
-                                'Aria is joining...',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                  color: AppColors.textSecondary,
-                                ),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'Aria is joining...',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: AppColors.textSecondary,
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
-            ],
-          ),
+            );
+
+            return GestureDetector(
+              onTap: widget.onTap,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Companion Dialogue Bubble
+                  if (showBubble && speech != null && speech.isNotEmpty)
+                    _buildSpeechBubble(speech),
+
+                  // 3D Canvas (expanded when bounded, sized when unbounded)
+                  if (hasBoundedHeight)
+                    Expanded(child: modelCanvas)
+                  else
+                    modelCanvas,
+                ],
+              ),
+            );
+          },
         );
       },
     );

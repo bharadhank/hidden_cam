@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import '../core/theme/app_colors.dart';
@@ -52,7 +54,8 @@ class _FemaleGuideVideoWidgetState extends State<FemaleGuideVideoWidget>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (!widget.isReducedMotion) {
+    final bool isRunningInTest = !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+    if (!widget.isReducedMotion && !isRunningInTest) {
       _initVideoPlayer();
     }
   }
@@ -131,8 +134,10 @@ class _FemaleGuideVideoWidgetState extends State<FemaleGuideVideoWidget>
 
   @override
   Widget build(BuildContext context) {
-    // If reduced motion is preferred or video engine encountered an error, use 2D fallback
-    if (widget.isReducedMotion || _hasError) {
+    final bool isRunningInTest = !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+
+    // If reduced motion is preferred, video engine encountered an error, or running in headless test, use 2D fallback
+    if (widget.isReducedMotion || _hasError || isRunningInTest) {
       return GuideFallbackWidget(
         state: widget.fallbackState,
         speechText: widget.speechText,
@@ -142,45 +147,12 @@ class _FemaleGuideVideoWidgetState extends State<FemaleGuideVideoWidget>
       );
     }
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (widget.speechText != null && widget.speechText!.isNotEmpty)
-          Container(
-            margin: const EdgeInsets.only(bottom: 12, left: 20, right: 20),
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceCard,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: AppColors.outlineLight),
-              boxShadow: [AppColors.softShadow],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.auto_awesome,
-                  color: AppColors.naturalTeal,
-                  size: 16,
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    widget.speechText!,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.deepForestGreen,
-                      height: 1.35,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        Container(
-          height: widget.height,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bool hasBoundedHeight = constraints.hasBoundedHeight;
+
+        Widget videoContainer = Container(
+          height: hasBoundedHeight ? null : widget.height,
           width: widget.width,
           decoration: BoxDecoration(
             color: AppColors.surfaceContainerLow,
@@ -260,8 +232,52 @@ class _FemaleGuideVideoWidgetState extends State<FemaleGuideVideoWidget>
               ),
             ],
           ),
-        ),
-      ],
+        );
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (widget.speechText != null && widget.speechText!.isNotEmpty)
+              Container(
+                margin: const EdgeInsets.only(bottom: 12, left: 20, right: 20),
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceCard,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: AppColors.outlineLight),
+                  boxShadow: [AppColors.softShadow],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.auto_awesome,
+                      color: AppColors.naturalTeal,
+                      size: 16,
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        widget.speechText!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.deepForestGreen,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (hasBoundedHeight)
+              Expanded(child: videoContainer)
+            else
+              videoContainer,
+          ],
+        );
+      },
     );
   }
 }

@@ -86,48 +86,13 @@ class _GuideFallbackWidgetState extends State<GuideFallbackWidget>
   @override
   Widget build(BuildContext context) {
     final auraColor = _getStateAuraColor();
+    final bool showBubble = widget.speechText != null && widget.speechText!.isNotEmpty;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (widget.speechText != null && widget.speechText!.isNotEmpty)
-          Container(
-            margin: const EdgeInsets.only(bottom: 12, left: 16, right: 16),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceCard,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: AppColors.outlineLight),
-              boxShadow: [AppColors.softShadow],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: auraColor,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    widget.speechText!,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.deepForestGreen,
-                      height: 1.35,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        AnimatedBuilder(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bool hasBoundedHeight = constraints.hasBoundedHeight;
+
+        Widget avatarContent = AnimatedBuilder(
           animation: _pulseController,
           builder: (context, child) {
             final double breathScale = widget.isReducedMotion
@@ -138,11 +103,14 @@ class _GuideFallbackWidgetState extends State<GuideFallbackWidget>
                 : 16.0 + (_pulseController.value * 12.0);
 
             if (widget.isCircle) {
+              final double circleSize = hasBoundedHeight
+                  ? (constraints.maxHeight - (showBubble ? 50 : 0)).clamp(30.0, widget.height)
+                  : widget.height;
               return Transform.scale(
                 scale: breathScale,
                 child: Container(
-                  width: widget.height,
-                  height: widget.height,
+                  width: circleSize,
+                  height: circleSize,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     border: Border.all(
@@ -168,7 +136,7 @@ class _GuideFallbackWidgetState extends State<GuideFallbackWidget>
             return Transform.scale(
               scale: breathScale,
               child: Container(
-                height: widget.height,
+                height: hasBoundedHeight ? null : widget.height,
                 width: widget.width,
                 alignment: Alignment.center,
                 child: Stack(
@@ -176,8 +144,8 @@ class _GuideFallbackWidgetState extends State<GuideFallbackWidget>
                   children: [
                     // Ambient decorative glow backing
                     Container(
-                      width: widget.height * 0.85,
-                      height: widget.height * 0.85,
+                      width: widget.height * 0.75,
+                      height: widget.height * 0.75,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: auraColor.withValues(alpha: 0.12),
@@ -194,7 +162,7 @@ class _GuideFallbackWidgetState extends State<GuideFallbackWidget>
                     ClipRRect(
                       borderRadius: BorderRadius.circular(24),
                       child: Container(
-                        height: widget.height,
+                        height: hasBoundedHeight ? null : widget.height,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(24),
                           border: Border.all(
@@ -216,8 +184,55 @@ class _GuideFallbackWidgetState extends State<GuideFallbackWidget>
               ),
             );
           },
-        ),
-      ],
+        );
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (showBubble)
+              Container(
+                margin: const EdgeInsets.only(bottom: 12, left: 16, right: 16),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceCard,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: AppColors.outlineLight),
+                  boxShadow: [AppColors.softShadow],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: auraColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        widget.speechText!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.deepForestGreen,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (hasBoundedHeight)
+              Expanded(child: avatarContent)
+            else
+              avatarContent,
+          ],
+        );
+      },
     );
   }
 
