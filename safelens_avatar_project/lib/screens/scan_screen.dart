@@ -13,4 +13,3 @@ class _ScanScreenState extends State<ScanScreen> { bool scanning = false; bool f
     FilledButton(onPressed: () => setState(() { if (!scanning && !finished) { scanning = true; } else if (scanning) { scanning = false; finished = true; } else { scanning = false; finished = false; } }), child: Text(finished ? 'Start again' : scanning ? 'Finish demo check' : 'Begin demo check')),
     const SizedBox(height: 8), const Text('Demo screen only: this starter UI does not perform real camera detection.', style: TextStyle(color: Colors.black54, fontSize: 12)),
   ]))); }
-}
