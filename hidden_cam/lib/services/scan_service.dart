@@ -74,6 +74,7 @@ class ScanService extends ChangeNotifier {
 
   bool _isScanning = false;
   bool _cancelled = false;
+  int _scanSessionId = 0;
   ScanMethod _selectedMethod = ScanMethod.availableMethods.first;
   ScanResultModel? _lastResult;
   StreamSubscription<MagnetometerEvent>? _magSub;
@@ -128,8 +129,11 @@ class ScanService extends ChangeNotifier {
   }
 
   void resetTelemetry() {
+    _scanSessionId++;
     _cancelled = false;
     _isScanning = true;
+    _magSub?.cancel();
+    _magSub = null;
     _telemetry = const ScanTelemetry(
       progress: 0,
       statusText: 'Preparing requested checks...',
@@ -142,6 +146,7 @@ class ScanService extends ChangeNotifier {
   }
 
   void stopScan() {
+    _scanSessionId++;
     _cancelled = true;
     _isScanning = false;
     _magSub?.cancel();
@@ -239,6 +244,7 @@ class ScanService extends ChangeNotifier {
     int progressStart = 0,
     int progressEnd = 100,
   }) async {
+    final int sessionId = _scanSessionId;
     const title = 'Magnetic Sensor Check';
     const limitation =
         'Magnetometer readings reflect local magnetic fields only. Speakers, door latches, magnets, power adapters, and metal frames cause changes and are NOT proof of a camera.';
@@ -295,7 +301,7 @@ class ScanService extends ChangeNotifier {
       _magSub = null;
       if (completer.isCompleted) return;
 
-      if (_cancelled) {
+      if (_cancelled || sessionId != _scanSessionId) {
         completer.complete(
           const CheckExecutionResult(
             checkId: 'magnetic',
@@ -389,7 +395,7 @@ class ScanService extends ChangeNotifier {
 
       _magSub = stream.listen(
         (event) {
-          if (_cancelled) {
+          if (_cancelled || sessionId != _scanSessionId) {
             finishCheck();
             return;
           }
@@ -480,6 +486,7 @@ class ScanService extends ChangeNotifier {
     int progressStart = 0,
     int progressEnd = 100,
   }) async {
+    final int sessionId = _scanSessionId;
     const title = 'Wi-Fi + Bluetooth Check';
     const limitation =
         'Ordinary routers, smart TVs, speakers, and phones appear on local Wi-Fi and Bluetooth. Presence of a device is never proof of a hidden camera, and offline SD-card cameras will not appear here.';

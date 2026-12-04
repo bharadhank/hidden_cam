@@ -121,32 +121,35 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ),
             ),
 
-            // PageView content
+            // PageView content (distinct visual per step, no repeated image)
             Expanded(
               child: PageView(
                 controller: _pageController,
                 onPageChanged: _onPageChanged,
                 children: [
                   _buildOnboardingStep(
-                    speechText: "Hello! I'm Aria, your SafeLens guide.",
+                    hero: const GuideFallbackWidget(
+                      state: GuideAnimationState.greeting,
+                      speechText: "Hello! I'm Aria, your SafeLens guide.",
+                      height: 245,
+                      isReducedMotion: true,
+                      imageAsset: 'assets/images/screen_4.jpg',
+                    ),
                     title: 'Know your space.',
                     subtitle:
                         'SafeLens helps you become more aware of your surroundings with gentle clarity.',
-                    state: GuideAnimationState.greeting,
                   ),
                   _buildOnboardingStep(
-                    speechText: "I'll guide you through mindful checks step by step.",
+                    hero: _buildCapabilitiesShowcase(),
                     title: 'Check with confidence.',
                     subtitle:
-                        'Follow simple steps to check your surroundings with mindful clarity.',
-                    state: GuideAnimationState.explaining,
+                        'Run guided camera, infrared, magnetometer, and local Wi-Fi/Bluetooth checks using real device hardware.',
                   ),
                   _buildOnboardingStep(
-                    speechText: '100% on-device. Your privacy is paramount.',
+                    hero: _buildPrivacyVaultShowcase(),
                     title: 'Your privacy matters.',
                     subtitle:
-                        'All assessments are performed entirely on your device. No camera feeds or room scans leave your phone.',
-                    state: GuideAnimationState.reassuring,
+                        'All assessments run strictly on your phone. No camera feeds or room scans leave your device.',
                   ),
                 ],
               ),
@@ -157,7 +160,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
               child: Column(
                 children: [
-                  // Stepper Pagination Indicators
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: List.generate(3, (index) {
@@ -179,7 +181,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
                   const SizedBox(height: 20),
 
-                  // Next / Get Started Action
                   PrimaryButton(
                     text: _currentPage == 2 ? 'Get Started' : 'Next',
                     icon: Icons.arrow_forward_rounded,
@@ -188,7 +189,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
                   const SizedBox(height: 12),
 
-                  // Privacy Trust Badge
                   const Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -218,10 +218,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Widget _buildOnboardingStep({
-    required String speechText,
+    required Widget hero,
     required String title,
     required String subtitle,
-    required GuideAnimationState state,
   }) {
     return Center(
       child: SingleChildScrollView(
@@ -230,16 +229,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            GuideFallbackWidget(
-              state: state,
-              speechText: speechText,
-              height: 245,
-              isReducedMotion: true,
-              imageAsset: 'assets/images/screen_4.jpg',
-            ),
-
+            hero,
             const SizedBox(height: 22),
-
             Text(
               title,
               textAlign: TextAlign.center,
@@ -250,9 +241,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 letterSpacing: -0.4,
               ),
             ),
-
             const SizedBox(height: 10),
-
             Text(
               subtitle,
               textAlign: TextAlign.center,
@@ -263,6 +252,176 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCapabilitiesShowcase() {
+    const items = [
+      (
+        Icons.flashlight_on_outlined,
+        'Camera + Flashlight',
+        'Visual lens reflection sweep'
+      ),
+      (
+        Icons.visibility_outlined,
+        'Infrared Check',
+        'Hardware-dependent IR check'
+      ),
+      (
+        Icons.explore_outlined,
+        'Magnetic Sensor',
+        'Live magnetometer flux (µT)'
+      ),
+      (
+        Icons.wifi_tethering_rounded,
+        'Wi-Fi + Bluetooth',
+        'Local network & BLE discovery'
+      ),
+    ];
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.outlineLight),
+        boxShadow: [AppColors.softShadow],
+      ),
+      child: Column(
+        children: List.generate(items.length, (i) {
+          final item = items[i];
+          return Padding(
+            padding: EdgeInsets.only(bottom: i == items.length - 1 ? 0 : 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: const BoxDecoration(
+                    color: AppColors.surfaceContainer,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(item.$1, size: 19, color: AppColors.naturalTeal),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.$2,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.deepForestGreen,
+                        ),
+                      ),
+                      Text(
+                        item.$3,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(
+                  Icons.check_circle_outline_rounded,
+                  size: 16,
+                  color: AppColors.naturalTeal,
+                ),
+              ],
+            ),
+          );
+        }),
+      ),
+    );
+  }
+
+  Widget _buildPrivacyVaultShowcase() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFF17352E),
+            AppColors.deepForestGreen,
+          ],
+        ),
+        borderRadius: BorderRadius.circular(26),
+        boxShadow: [AppColors.elevatedShadow],
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.white.withValues(alpha: 0.10),
+              border: Border.all(
+                color: const Color(0xFF7BE0D6).withValues(alpha: 0.5),
+                width: 1.5,
+              ),
+            ),
+            child: const Icon(
+              Icons.verified_user_rounded,
+              size: 36,
+              color: Color(0xFF7BE0D6),
+            ),
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            '100% On-Device Processing',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            children: const [
+              _PrivacyBadge(label: 'Zero Cloud Uploads'),
+              _PrivacyBadge(label: 'No Video Saved'),
+              _PrivacyBadge(label: 'Honest Limitations'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PrivacyBadge extends StatelessWidget {
+  final String label;
+
+  const _PrivacyBadge({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(9999),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: Color(0xFFD9F7F3),
         ),
       ),
     );

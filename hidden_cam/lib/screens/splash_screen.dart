@@ -161,24 +161,28 @@ class _SplashScreenState extends State<SplashScreen>
 
                 const SizedBox(height: 10),
 
-                // Aria Guide Introduction Pill
+                // Brand Identity Pill
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.85),
+                    color: Colors.white.withValues(alpha: 0.9),
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: AppColors.outlineLight),
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      CircleAvatar(
-                        radius: 9,
-                        backgroundImage: AssetImage('assets/images/screen_7.jpg'),
+                      ClipOval(
+                        child: Image.asset(
+                          'assets/images/app_icon.png',
+                          width: 18,
+                          height: 18,
+                          fit: BoxFit.cover,
+                        ),
                       ),
-                      SizedBox(width: 6),
-                      Text(
-                        'Guided by Aria • Safety Companion',
+                      const SizedBox(width: 7),
+                      const Text(
+                        'Privacy-first space awareness',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,

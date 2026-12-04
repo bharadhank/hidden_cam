@@ -26,6 +26,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -46,21 +48,15 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "getCameraCapabilities" -> {
-                        result.success(getCameraCapabilities())
-                    }
-                    "getSensorCapabilities" -> {
-                        result.success(getSensorCapabilities())
-                    }
+                    "getCameraCapabilities" -> result.success(getCameraCapabilities())
+                    "getSensorCapabilities" -> result.success(getSensorCapabilities())
                     "scanLocalNetwork" -> {
                         ioExecutor.execute {
                             val response = performLocalNetworkScan()
                             mainHandler.post { result.success(response) }
                         }
                     }
-                    "scanBluetoothDevices" -> {
-                        performBluetoothScan(result)
-                    }
+                    "scanBluetoothDevices" -> performBluetoothScan(result)
                     else -> result.notImplemented()
                 }
             }
@@ -136,6 +132,17 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun isPortOpen(ip: String, port: Int, timeoutMs: Int = 110): Boolean {
+        return try {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(ip, port), timeoutMs)
+                true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun performLocalNetworkScan(): Map<String, Any?> {
         val hasWifiFeature = packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI)
@@ -200,7 +207,7 @@ class MainActivity : FlutterActivity() {
 
         val discoveredDevices = ConcurrentHashMap<String, Map<String, Any?>>()
 
-        // 1. Bounded mDNS (NSD) discovery for local services
+        // 1. Bounded mDNS (NSD) discovery with service resolution for real host IP & port
         val nsdManager = applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
         val serviceTypes = listOf("_http._tcp.", "_rtsp._tcp.", "_googlecast._tcp.", "_ipp._tcp.")
         val activeListeners = Collections.synchronizedList(mutableListOf<NsdManager.DiscoveryListener>())
@@ -212,13 +219,41 @@ class MainActivity : FlutterActivity() {
                     override fun onServiceFound(service: NsdServiceInfo) {
                         val key = "nsd:${service.serviceName}:${service.serviceType}"
                         val isStreaming = service.serviceType.contains("rtsp", ignoreCase = true)
-                        discoveredDevices[key] = mapOf(
-                            "name" to service.serviceName,
-                            "address" to (service.host?.hostAddress ?: "mDNS service"),
-                            "type" to service.serviceType,
-                            "category" to if (isStreaming) "Streaming service (RTSP)" else "Local network service",
-                            "isStreamingService" to isStreaming,
+                        discoveredDevices.putIfAbsent(
+                            key,
+                            mapOf(
+                                "name" to service.serviceName,
+                                "address" to "mDNS local service",
+                                "type" to service.serviceType,
+                                "category" to if (isStreaming) "Streaming service (RTSP)" else "Local network service",
+                                "isStreamingService" to isStreaming,
+                            ),
                         )
+
+                        @Suppress("DEPRECATION")
+                        try {
+                            nsdManager.resolveService(
+                                service,
+                                object : NsdManager.ResolveListener {
+                                    override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+                                    override fun onServiceResolved(resolved: NsdServiceInfo) {
+                                        @Suppress("DEPRECATION")
+                                        val resolvedHost = resolved.host?.hostAddress
+                                        val port = resolved.port
+                                        if (!resolvedHost.isNullOrBlank()) {
+                                            discoveredDevices[key] = mapOf(
+                                                "name" to resolved.serviceName,
+                                                "address" to if (port > 0) "$resolvedHost:$port" else resolvedHost,
+                                                "type" to resolved.serviceType,
+                                                "category" to if (isStreaming) "Streaming service (RTSP)" else "Local network service",
+                                                "isStreamingService" to isStreaming,
+                                            )
+                                        }
+                                    }
+                                },
+                            )
+                        } catch (_: Exception) {
+                        }
                     }
                     override fun onServiceLost(service: NsdServiceInfo) {}
                     override fun onDiscoveryStopped(serviceType: String) {}
@@ -233,13 +268,13 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        // 2. Bounded local /24 subnet reachability sample alongside mDNS window
-        val probePool = Executors.newFixedThreadPool(16)
+        // 2. Bounded parallel /24 subnet reachability + RTSP/HTTP port check (.1..254)
+        val probePool = Executors.newFixedThreadPool(32)
         if (localIp != null) {
             val parts = localIp.split(".")
             if (parts.size == 4) {
                 val prefix = "${parts[0]}.${parts[1]}.${parts[2]}"
-                val targets = (1..32).map { "$prefix.$it" }.toMutableSet()
+                val targets = (1..254).map { "$prefix.$it" }.toMutableSet()
                 if (gatewayIp != null) targets.add(gatewayIp)
                 targets.remove(localIp)
 
@@ -247,17 +282,33 @@ class MainActivity : FlutterActivity() {
                 for (ip in targets) {
                     probePool.execute {
                         try {
-                            val addr = InetAddress.getByName(ip)
-                            if (addr.isReachable(220)) {
-                                val label = if (ip == gatewayIp) "Local Gateway / Router" else "Active Local Host"
+                            val reachable = InetAddress.getByName(ip).isReachable(120)
+                            val hasRtsp = isPortOpen(ip, 554, 100) || isPortOpen(ip, 8554, 100)
+                            val hasWeb = if (!reachable && !hasRtsp) {
+                                isPortOpen(ip, 80, 90) || isPortOpen(ip, 8080, 90)
+                            } else {
+                                false
+                            }
+
+                            if (reachable || hasRtsp || hasWeb) {
+                                val label = when {
+                                    ip == gatewayIp -> "Local Gateway / Router"
+                                    hasRtsp -> "Network Media / RTSP Host"
+                                    else -> "Active Local Host"
+                                }
+                                val category = when {
+                                    ip == gatewayIp -> "Router / Gateway"
+                                    hasRtsp -> "Streaming service (RTSP)"
+                                    else -> "Local device"
+                                }
                                 discoveredDevices.putIfAbsent(
                                     "ip:$ip",
                                     mapOf(
                                         "name" to label,
                                         "address" to ip,
-                                        "type" to "LAN host",
-                                        "category" to if (ip == gatewayIp) "Router / Gateway" else "Local device",
-                                        "isStreamingService" to false,
+                                        "type" to if (hasRtsp) "RTSP port open" else "LAN host",
+                                        "category" to category,
+                                        "isStreamingService" to hasRtsp,
                                     ),
                                 )
                             }
@@ -267,7 +318,7 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
-                latch.await(2600, TimeUnit.MILLISECONDS)
+                latch.await(3200, TimeUnit.MILLISECONDS)
             }
         } else {
             Thread.sleep(2200)

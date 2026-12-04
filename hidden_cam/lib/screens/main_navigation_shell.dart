@@ -45,6 +45,9 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
             onOpenHistory: () {
               setState(() => _currentIndex = 2);
             },
+            onOpenSettings: () {
+              setState(() => _currentIndex = 3);
+            },
           ),
           const SizedBox.shrink(),
           const ScanHistoryScreen(),
