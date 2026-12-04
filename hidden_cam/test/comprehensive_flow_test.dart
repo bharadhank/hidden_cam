@@ -230,11 +230,13 @@ void main() {
 
       await tester.tap(find.text('Hotel Room'));
       await tester.pump();
+      await tester.ensureVisible(find.text('Camera + Flashlight Check'));
       await tester.tap(find.text('Camera + Flashlight Check'));
       await tester.pump();
 
       await tester.tap(find.text('Start Selected Scan'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
 
       expect(find.byType(ActiveScanningScreen), findsOneWidget);
       expect(find.text('Torch & Lens'), findsOneWidget);
@@ -251,6 +253,12 @@ void main() {
       expect(find.textContaining('Please enter a location'), findsOneWidget);
       expect(find.byType(ReportConfirmationScreen), findsNothing);
 
+      // Dismiss validation snackbar before submitting valid form
+      ScaffoldMessenger.of(
+        tester.element(find.byType(ReportScreen)),
+      ).removeCurrentSnackBar();
+      await tester.pump();
+
       await tester.enterText(
         find.byType(TextField).first,
         'Suite 402 Mirror',
@@ -261,7 +269,9 @@ void main() {
       );
       await tester.ensureVisible(find.text('Submit Report'));
       await tester.tap(find.text('Submit Report'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 450));
 
       expect(find.byType(ReportConfirmationScreen), findsOneWidget);
       expect(StorageService().getSavedReports().length, 1);
@@ -305,7 +315,7 @@ void main() {
       await tester.pump();
       await tester.enterText(find.byType(TextField), 'Kitchen');
       await tester.pump();
-      expect(find.textContaining('Kitchen'), findsOneWidget);
+      expect(find.textContaining('Kitchen ·'), findsOneWidget);
       expect(find.textContaining('Guest Bedroom'), findsNothing);
 
       await tester.tap(find.byIcon(Icons.delete_outline_rounded).first);

@@ -85,10 +85,10 @@ class _ReportScreenState extends State<ReportScreen> {
 
     await StorageService().saveReport(newReport);
     if (StorageService().isAudioCuesEnabled) {
-      await SystemSound.play(SystemSoundType.click);
+      SystemSound.play(SystemSoundType.click);
     }
     if (StorageService().isHapticEnabled) {
-      await HapticFeedback.mediumImpact();
+      HapticFeedback.mediumImpact();
     }
     if (!mounted) return;
 
