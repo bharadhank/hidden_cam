@@ -2,7 +2,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
 import '../models/scan_result_model.dart';
-import '../guide/guide.dart';
+import '../services/storage_service.dart';
+import '../widgets/shield_3d_widget.dart';
+import '../controllers/shield_animation_controller.dart';
 import 'normal_result_screen.dart';
 import 'possible_indicator_screen.dart';
 import 'unable_to_confirm_screen.dart';
@@ -19,26 +21,21 @@ class ProcessingScreen extends StatefulWidget {
 class _ProcessingScreenState extends State<ProcessingScreen> {
   int _currentStep = 0;
   Timer? _stepTimer;
-  late FemaleGuideAnimationController _ariaGuideController;
 
-  final List<String> _stages = [
-    'Evaluating frequency spectrum consistency...',
-    'Benchmarking against benign domestic signatures...',
-    'Synthesizing spatial privacy assessment...',
+  late final List<String> _stages = [
+    'Reviewing ${widget.result.methodTitle} readings...',
+    'Checking completed vs unavailable sensors...',
+    'Preparing transparent result summary...',
   ];
 
   @override
   void initState() {
     super.initState();
-    _ariaGuideController = FemaleGuideAnimationController(
-      initialState: GuideAnimationState.processing,
-      initialSpeechText: 'Synthesizing spatial check data...',
-    );
     _startProcessingTimeline();
   }
 
   void _startProcessingTimeline() {
-    _stepTimer = Timer.periodic(const Duration(milliseconds: 700), (timer) {
+    _stepTimer = Timer.periodic(const Duration(milliseconds: 350), (timer) {
       if (_currentStep < _stages.length - 1) {
         setState(() => _currentStep++);
       } else {
@@ -49,6 +46,7 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
   }
 
   void _navigateToResult() {
+    if (!mounted) return;
     Widget destination;
     switch (widget.result.type) {
       case ScanResultType.normal:
@@ -69,14 +67,13 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
         transitionsBuilder: (ctx, anim, secAnim, child) {
           return FadeTransition(opacity: anim, child: child);
         },
-        transitionDuration: const Duration(milliseconds: 400),
+        transitionDuration: const Duration(milliseconds: 350),
       ),
     );
   }
 
   @override
   void dispose() {
-    _ariaGuideController.dispose();
     _stepTimer?.cancel();
     super.dispose();
   }
@@ -93,15 +90,12 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
             children: [
               const Spacer(flex: 2),
 
-              // 3D Female Guide in PROCESSING state (Restrained, calm movement)
-              SizedBox(
-                height: 180,
-                child: FemaleGuide3DWidget(
-                  controller: _ariaGuideController,
-                  height: 180,
-                  enableTouch: false,
-                  showSpeechBubble: false,
-                ),
+              // Shield Processing visual (no repeated character image)
+              Shield3DWidget(
+                state: ShieldState.processing,
+                size: 130,
+                showRings: true,
+                isReducedMotion: StorageService().isReducedMotion,
               ),
 
               const SizedBox(height: 24),

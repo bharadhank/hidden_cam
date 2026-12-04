@@ -534,7 +534,7 @@ class ScanService extends ChangeNotifier {
       // Fallback gracefully if permission handler isn't bound (e.g. tests)
     }
 
-    if (_cancelled) {
+    if (_cancelled || sessionId != _scanSessionId) {
       return const CheckExecutionResult(
         checkId: 'wifi_bluetooth',
         title: title,
@@ -565,7 +565,7 @@ class ScanService extends ChangeNotifier {
       }
     }
 
-    if (_cancelled) {
+    if (_cancelled || sessionId != _scanSessionId) {
       return const CheckExecutionResult(
         checkId: 'wifi_bluetooth',
         title: title,
@@ -586,6 +586,15 @@ class ScanService extends ChangeNotifier {
     );
 
     final btRes = await HardwareScannerChannel.scanBluetoothDevices();
+    if (_cancelled || sessionId != _scanSessionId) {
+      return const CheckExecutionResult(
+        checkId: 'wifi_bluetooth',
+        title: title,
+        status: CheckExecutionStatus.skipped,
+        summary: 'Wi-Fi + Bluetooth check stopped before completion.',
+        limitationNote: limitation,
+      );
+    }
     final String btStatus = (btRes['status'] ?? 'failed').toString();
     int bleFoundCount = 0;
     double? strongestRssi;

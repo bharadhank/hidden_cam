@@ -10,15 +10,18 @@ import 'scan_method_selection_screen.dart';
 import 'normal_result_screen.dart';
 import 'device_details_screen.dart';
 import 'unable_to_confirm_screen.dart';
+import 'safety_steps_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final VoidCallback? onOpenScan;
   final VoidCallback? onOpenHistory;
+  final VoidCallback? onOpenSettings;
 
   const HomeScreen({
     super.key,
     this.onOpenScan,
     this.onOpenHistory,
+    this.onOpenSettings,
   });
 
   @override
@@ -51,6 +54,119 @@ class _HomeScreenState extends State<HomeScreen> {
     return 'Good evening';
   }
 
+  void _showAlertsSheet(List<ScanResultModel> history) {
+    final flagged = history.where((e) => e.isFlagged).toList();
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Recent Alerts & Activity',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.deepForestGreen,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (flagged.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.verified_user_rounded,
+                        color: AppColors.naturalTeal,
+                      ),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'No flagged indicators in your saved scan history.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                ...flagged.take(3).map(
+                      (item) => Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: RoundedCard(
+                          padding: const EdgeInsets.all(12),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    DeviceDetailsScreen(result: item),
+                              ),
+                            );
+                          },
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.warning_amber_rounded,
+                                color: AppColors.softAmber,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      item.methodTitle,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.deepForestGreen,
+                                      ),
+                                    ),
+                                    Text(
+                                      item.location,
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(Icons.chevron_right_rounded),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -58,6 +174,7 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context, _) {
         final history = _storage.getScanHistory();
         final recentScan = history.isNotEmpty ? history.first : null;
+        final hasFlaggedAlert = history.any((e) => e.isFlagged);
 
         return Scaffold(
       backgroundColor: AppColors.warmCream,
@@ -86,30 +203,45 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.notifications_none_rounded, size: 22),
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('No new alerts. Your environment is calm.'),
-                  duration: Duration(seconds: 2),
+          Stack(
+            children: [
+              IconButton(
+                icon: const Icon(Icons.notifications_none_rounded, size: 22),
+                tooltip: 'Recent alerts',
+                onPressed: () => _showAlertsSheet(history),
+              ),
+              if (hasFlaggedAlert)
+                Positioned(
+                  right: 11,
+                  top: 11,
+                  child: Container(
+                    width: 8,
+                    height: 8,
+                    decoration: const BoxDecoration(
+                      color: AppColors.softAmber,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
                 ),
-              );
-            },
+            ],
           ),
           Padding(
             padding: const EdgeInsets.only(right: 16),
-            child: Container(
-              width: 32,
-              height: 32,
-              decoration: const BoxDecoration(
-                color: AppColors.surfaceContainerHigh,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.person_outline_rounded,
-                color: AppColors.deepForestGreen,
-                size: 18,
+            child: InkWell(
+              onTap: widget.onOpenSettings,
+              borderRadius: BorderRadius.circular(9999),
+              child: Container(
+                width: 32,
+                height: 32,
+                decoration: const BoxDecoration(
+                  color: AppColors.surfaceContainerHigh,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.tune_rounded,
+                  color: AppColors.deepForestGreen,
+                  size: 18,
+                ),
               ),
             ),
           ),
@@ -498,7 +630,16 @@ class _HomeScreenState extends State<HomeScreen> {
 
               const SizedBox(height: 10),
 
-              const SafetyTipCard(),
+              SafetyTipCard(
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const SafetyStepsScreen(),
+                    ),
+                  );
+                },
+              ),
 
               const SizedBox(height: 16),
 

@@ -75,48 +75,46 @@ class _ScanMethodSelectionScreenState extends State<ScanMethodSelectionScreen> {
                     ),
                     const SizedBox(height: 18),
 
-                    // Guide Explaining Card
+                    // Hardware Check Readiness Banner (no repeated character image)
                     RoundedCard(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
                       backgroundColor: AppColors.surfaceContainerLow,
                       child: Row(
                         children: [
-                          Expanded(
-                            flex: 3,
-                            child: SizedBox(
-                              height: 120,
-                              child: FemaleGuide3DWidget(
-                                controller: _ariaController,
-                                height: 120,
-                                showSpeechBubble: false,
-                              ),
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: const BoxDecoration(
+                              color: AppColors.surfaceContainer,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.sensors_rounded,
+                              size: 22,
+                              color: AppColors.naturalTeal,
                             ),
                           ),
                           const SizedBox(width: 12),
                           const Expanded(
-                            flex: 5,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Row(
-                                  children: [
-                                    Icon(Icons.lightbulb_outline_rounded, size: 14, color: AppColors.naturalTeal),
-                                    SizedBox(width: 4),
-                                    Text(
-                                      'Aria Explains',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.deepForestGreen,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                SizedBox(height: 4),
                                 Text(
-                                  'Each check inspects real phone hardware—camera, magnetometer, Wi-Fi, and Bluetooth—and reports unavailable features honestly.',
+                                  'Hardware-Assisted Checks',
                                   style: TextStyle(
-                                    fontSize: 12,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.deepForestGreen,
+                                  ),
+                                ),
+                                SizedBox(height: 3),
+                                Text(
+                                  'Each method uses real phone sensors (camera, magnetometer, Wi-Fi, BLE) and reports unsupported features honestly.',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
                                     color: AppColors.textSecondary,
                                     height: 1.35,
                                   ),
