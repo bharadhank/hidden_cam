@@ -3,6 +3,7 @@ import '../core/theme/app_colors.dart';
 import '../models/scan_result_model.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/rounded_card.dart';
+import '../widgets/check_breakdown_card.dart';
 import '../guide/guide.dart';
 import 'safety_steps_screen.dart';
 import 'report_screen.dart';
@@ -189,30 +190,31 @@ class DeviceDetailsScreen extends StatelessWidget {
                       children: [
                         _buildSubMetric(
                           icon: Icons.signal_cellular_alt_rounded,
-                          label: 'SIGNAL',
-                          value: 'Moderate',
-                          sub: result.signalDbm ?? '-68 dBm',
+                          label: 'READING',
+                          value: result.signalDbm ?? 'Observed',
+                          sub: result.methodTitle,
                         ),
                         const SizedBox(width: 8),
                         _buildSubMetric(
                           icon: Icons.near_me_rounded,
                           label: 'AREA',
-                          value: 'Living Room',
-                          sub: 'East corner',
+                          value: result.location,
+                          sub: result.approximateArea ?? 'Scan zone',
                         ),
                         const SizedBox(width: 8),
                         _buildSubMetric(
                           icon: Icons.schedule_rounded,
                           label: 'LOGGED',
-                          value: '10:42 PM',
-                          sub: 'Just now',
+                          value:
+                              '${result.timestamp.hour.toString().padLeft(2, '0')}:${result.timestamp.minute.toString().padLeft(2, '0')}',
+                          sub: '${result.timestamp.day}/${result.timestamp.month}',
                         ),
                       ],
                     ),
 
                     const SizedBox(height: 14),
 
-                    // Frequency Band Pill
+                    // Frequency Band / Check Source Pill
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -225,24 +227,31 @@ class DeviceDetailsScreen extends StatelessWidget {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.graphic_eq_rounded,
-                                size: 18,
-                                color: AppColors.naturalTeal,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                result.frequencyBand ?? 'Band: 2.4GHz RF Beacon',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.deepForestGreen,
+                          Expanded(
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.graphic_eq_rounded,
+                                  size: 18,
+                                  color: AppColors.naturalTeal,
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    result.frequencyBand ?? result.methodTitle,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.deepForestGreen,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
+                          const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 8,
@@ -253,7 +262,7 @@ class DeviceDetailsScreen extends StatelessWidget {
                               borderRadius: BorderRadius.circular(9999),
                             ),
                             child: const Text(
-                              'Non-broadcast',
+                              'Indicator only',
                               style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w600,
@@ -264,6 +273,10 @@ class DeviceDetailsScreen extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (result.checkResults.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      CheckBreakdownCard(checkResults: result.checkResults),
+                    ],
                   ],
                 ),
               ),
@@ -276,10 +289,10 @@ class DeviceDetailsScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Row(
+                    Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Row(
+                        const Row(
                           children: [
                             Icon(
                               Icons.pin_drop_rounded,
@@ -288,7 +301,7 @@ class DeviceDetailsScreen extends StatelessWidget {
                             ),
                             SizedBox(width: 6),
                             Text(
-                              'Approximate Scan Area',
+                              'Approximate Scan Zone',
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,
@@ -298,8 +311,8 @@ class DeviceDetailsScreen extends StatelessWidget {
                           ],
                         ),
                         Text(
-                          '~1.8m radius',
-                          style: TextStyle(
+                          result.approximateArea ?? 'Scan vicinity',
+                          style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                             color: AppColors.textTertiary,
@@ -357,11 +370,16 @@ class DeviceDetailsScreen extends StatelessWidget {
                               size: 14,
                             ),
                           ),
-                          const Positioned(
+                          Positioned(
                             bottom: 8,
+                            left: 12,
+                            right: 12,
                             child: Text(
-                              'Living Room Lounge · East corner',
-                              style: TextStyle(
+                              '${result.location} · ${result.methodTitle}',
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.textSecondary,
@@ -377,7 +395,7 @@ class DeviceDetailsScreen extends StatelessWidget {
 
               const SizedBox(height: 16),
 
-              // Confirmed Observations vs Estimates (Required by Section 6)
+              // Confirmed Observations vs Estimates
               RoundedCard(
                 padding: const EdgeInsets.all(18),
                 child: Column(
@@ -394,16 +412,16 @@ class DeviceDetailsScreen extends StatelessWidget {
                     const SizedBox(height: 10),
                     _buildObservationItem(
                       isConfirmed: true,
-                      title: 'Confirmed by scan:',
-                      description:
-                          'Radio frequency beacon transmission detected at 2437 MHz frequency band.',
+                      title: 'Observed during check:',
+                      description: result.detailsNotes ??
+                          'An observation requiring closer visual review was logged during ${result.methodTitle}.',
                     ),
                     const SizedBox(height: 10),
                     _buildObservationItem(
                       isConfirmed: false,
-                      title: 'Estimated:',
+                      title: 'Limitation:',
                       description:
-                          'Distance (~1.8m) calculated from signal power attenuation; not confirmed optical location.',
+                          'Sensor readings, reflections, and wireless signals cannot prove a hidden camera. Visually inspect the object in person.',
                     ),
                   ],
                 ),

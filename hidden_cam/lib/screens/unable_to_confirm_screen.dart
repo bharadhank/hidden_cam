@@ -4,8 +4,10 @@ import '../core/constants/app_strings.dart';
 import '../models/scan_result_model.dart';
 import '../widgets/shield_3d_widget.dart';
 import '../controllers/shield_animation_controller.dart';
+import '../services/storage_service.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/rounded_card.dart';
+import '../widgets/check_breakdown_card.dart';
 import 'safety_steps_screen.dart';
 import 'scan_method_selection_screen.dart';
 
@@ -32,10 +34,11 @@ class UnableToConfirmScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               // Shield with paused / calm posture
-              const Shield3DWidget(
+              Shield3DWidget(
                 state: ShieldState.idle,
                 size: 130,
                 showRings: false,
+                isReducedMotion: StorageService().isReducedMotion,
               ),
 
               const SizedBox(height: 18),
@@ -76,10 +79,11 @@ class UnableToConfirmScreen extends StatelessWidget {
                   color: AppColors.surfaceContainerLow,
                   borderRadius: BorderRadius.circular(9999),
                 ),
-                child: const Text(
-                  'Heavy wireless noise or dense barriers prevented clear sensor reading.',
+                child: Text(
+                  result.detailsNotes ??
+                      'Required permissions, sensor hardware, or network access were unavailable to confirm this space.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.textSecondary,
                     height: 1.4,
@@ -87,7 +91,12 @@ class UnableToConfirmScreen extends StatelessWidget {
                 ),
               ),
 
-              const SizedBox(height: 24),
+              if (result.checkResults.isNotEmpty) ...[
+                const SizedBox(height: 18),
+                CheckBreakdownCard(checkResults: result.checkResults),
+              ],
+
+              const SizedBox(height: 20),
 
               // Explanatory Card
               RoundedCard(

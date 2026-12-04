@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
 import '../models/scan_result_model.dart';
 import '../controllers/shield_animation_controller.dart';
+import '../services/storage_service.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/rounded_card.dart';
+import '../widgets/check_breakdown_card.dart';
 import '../guide/guide.dart';
 import 'device_details_screen.dart';
 import 'safety_steps_screen.dart';
@@ -36,6 +38,7 @@ class PossibleIndicatorScreen extends StatelessWidget {
                 state: ShieldState.caution,
                 size: 130,
                 showRings: false,
+                isReducedMotion: StorageService().isReducedMotion,
               ),
 
               const SizedBox(height: 18),
@@ -176,6 +179,11 @@ class PossibleIndicatorScreen extends StatelessWidget {
               ),
 
               const SizedBox(height: 20),
+
+              if (result.checkResults.isNotEmpty) ...[
+                CheckBreakdownCard(checkResults: result.checkResults),
+                const SizedBox(height: 14),
+              ],
 
               // Why this may appear explanatory card
               RoundedCard(

@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sensors_plus/sensors_plus.dart';
 import 'package:hidden_cam/core/theme/app_theme.dart';
+import 'package:hidden_cam/models/check_execution_result.dart';
+import 'package:hidden_cam/services/scan_evaluator.dart';
 import 'package:hidden_cam/controllers/shield_animation_controller.dart';
 import 'package:hidden_cam/models/scan_method.dart';
 import 'package:hidden_cam/models/scan_result_model.dart';
@@ -39,7 +42,7 @@ Widget _wrap(Widget child) {
 void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    await StorageService().init();
+    await StorageService().init(forceReload: true);
   });
 
   group('SafeLens Reusable 3D Shield & Rings Widget Tests', () {
@@ -141,12 +144,105 @@ void main() {
 
     test('ScanService progress and telemetry states', () {
       final service = ScanService();
+      service.resetTelemetry();
       service.selectMethod(ScanMethod.availableMethods[1]);
-      expect(service.selectedMethod.type, ScanMethodType.opticalLens);
+      expect(service.selectedMethod.type, ScanMethodType.cameraFlashlight);
 
       final telemetry = service.currentTelemetry;
       expect(telemetry.progress, 0);
       expect(telemetry.statusText.isNotEmpty, isTrue);
+    });
+
+    test('ScanEvaluator produces UnableToConfirm when permissions denied or hardware unavailable', () {
+      final res = ScanEvaluator.evaluate(
+        method: ScanMethod.availableMethods[1],
+        checkResults: const [
+          CheckExecutionResult(
+            checkId: 'camera_flashlight',
+            title: 'Camera + Flashlight Check',
+            status: CheckExecutionStatus.permissionDenied,
+            summary: 'Camera permission denied.',
+          ),
+        ],
+      );
+      expect(res.type, ScanResultType.unableToConfirm);
+      expect(res.isDemo, isFalse);
+    });
+
+    test('ScanEvaluator produces PossibleIndicator when an indicator is observed', () {
+      final res = ScanEvaluator.evaluate(
+        method: ScanMethod.availableMethods[3],
+        checkResults: const [
+          CheckExecutionResult(
+            checkId: 'magnetic',
+            title: 'Magnetic Sensor Check',
+            status: CheckExecutionStatus.indicatorNoted,
+            summary: 'Sustained magnetic shift observed.',
+            readings: {'peakDeltaUt': '48.0 µT'},
+          ),
+        ],
+      );
+      expect(res.type, ScanResultType.possibleIndicator);
+      expect(res.signalDbm, '48.0 µT');
+      expect(res.isDemo, isFalse);
+    });
+
+    test('ScanEvaluator produces Normal only when checks complete cleanly', () {
+      final res = ScanEvaluator.evaluate(
+        method: ScanMethod.availableMethods[3],
+        checkResults: const [
+          CheckExecutionResult(
+            checkId: 'magnetic',
+            title: 'Magnetic Sensor Check',
+            status: CheckExecutionStatus.completedNormal,
+            summary: 'Baseline 44.0 µT · Peak 46.2 µT (Δ 2.2 µT).',
+          ),
+        ],
+      );
+      expect(res.type, ScanResultType.normal);
+      expect(res.checkResults.length, 1);
+      expect(res.isDemo, isFalse);
+    });
+
+    test('ScanService.runMagneticSensorCheck evaluates real magnetometer stream', () async {
+      final service = ScanService();
+      service.resetTelemetry();
+      final events = Stream<MagnetometerEvent>.fromIterable([
+        for (int i = 0; i < 8; i++)
+          MagnetometerEvent(25.0, 15.0, 35.0, DateTime.now()),
+        for (int i = 0; i < 6; i++)
+          MagnetometerEvent(80.0, 45.0, 60.0, DateTime.now()),
+      ]);
+      final result = await service.runMagneticSensorCheck(
+        sampleDuration: const Duration(milliseconds: 250),
+        customStream: events,
+      );
+      expect(result.status, CheckExecutionStatus.indicatorNoted);
+      expect(result.readings['baselineUt'], isNotNull);
+    });
+
+    test('StorageService persists, deletes, clears permanently, and skips corrupted JSON', () async {
+      SharedPreferences.setMockInitialValues({
+        'scanHistory': ['{corrupted_json', ScanResultModel(
+          id: 'SL-VALID',
+          timestamp: DateTime(2026, 12, 4, 10, 0),
+          type: ScanResultType.normal,
+          methodTitle: 'Magnetic Sensor Check',
+          location: 'Desk Area',
+        ).toJson()],
+        'savedReports': ['{bad_report_json'],
+      });
+      await StorageService().init(forceReload: true);
+      final history = StorageService().getScanHistory();
+      expect(history.any((e) => e.id == 'SL-VALID'), isTrue);
+      expect(StorageService().getSavedReports(), isEmpty);
+
+      await StorageService().deleteScanResult('SL-VALID');
+      expect(StorageService().getScanHistory(), isEmpty);
+
+      await StorageService().clearScanHistory();
+      expect(StorageService().getScanHistory(), isEmpty);
+      expect(StorageService().buildAuditExportText(), contains('Scan Records: 0'));
     });
   });
 

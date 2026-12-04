@@ -46,8 +46,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
               setState(() => _currentIndex = 2);
             },
           ),
-          // Placeholder for scan tab if clicked via index
-          HomeScreen(onOpenScan: _onScanPressed),
+          const SizedBox.shrink(),
           const ScanHistoryScreen(),
           const SettingsScreen(),
         ],

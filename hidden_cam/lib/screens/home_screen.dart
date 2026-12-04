@@ -9,6 +9,7 @@ import '../guide/guide.dart';
 import 'scan_method_selection_screen.dart';
 import 'normal_result_screen.dart';
 import 'device_details_screen.dart';
+import 'unable_to_confirm_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final VoidCallback? onOpenScan;
@@ -25,7 +26,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  late List<ScanResultModel> _history;
+  final StorageService _storage = StorageService();
   late FemaleGuideAnimationController _ariaGuideController;
 
   @override
@@ -35,7 +36,6 @@ class _HomeScreenState extends State<HomeScreen> {
       initialState: GuideAnimationState.idle,
       initialSpeechText: "Ready to check your space whenever you are.",
     );
-    _loadData();
   }
 
   @override
@@ -44,17 +44,22 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  void _loadData() {
-    setState(() {
-      _history = StorageService().getScanHistory();
-    });
+  String _timeOfDayGreeting() {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Good morning';
+    if (hour < 17) return 'Good afternoon';
+    return 'Good evening';
   }
 
   @override
   Widget build(BuildContext context) {
-    final recentScan = _history.isNotEmpty ? _history.first : null;
+    return ListenableBuilder(
+      listenable: _storage,
+      builder: (context, _) {
+        final history = _storage.getScanHistory();
+        final recentScan = history.isNotEmpty ? history.first : null;
 
-    return Scaffold(
+        return Scaffold(
       backgroundColor: AppColors.warmCream,
       appBar: AppBar(
         titleSpacing: 20,
@@ -138,18 +143,18 @@ class _HomeScreenState extends State<HomeScreen> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Row(
+                        Row(
                           children: [
                             Text(
-                              'Good evening',
-                              style: TextStyle(
+                              _timeOfDayGreeting(),
+                              style: const TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.textSecondary,
                               ),
                             ),
-                            SizedBox(width: 5),
-                            Text('👋', style: TextStyle(fontSize: 14)),
+                            const SizedBox(width: 5),
+                            const Text('👋', style: TextStyle(fontSize: 14)),
                           ],
                         ),
                         const SizedBox(height: 6),
@@ -331,6 +336,47 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: 10),
 
               // Recent Scan Card
+              if (recentScan == null)
+                RoundedCard(
+                  onTap: () {
+                    if (widget.onOpenScan != null) {
+                      widget.onOpenScan!();
+                    }
+                  },
+                  child: const Row(
+                    children: [
+                      Icon(
+                        Icons.history_toggle_off_rounded,
+                        color: AppColors.naturalTeal,
+                        size: 24,
+                      ),
+                      SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'No scans recorded yet',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.deepForestGreen,
+                              ),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              'Tap Scan Now to inspect your space',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               if (recentScan != null)
                 RoundedCard(
                   onTap: () {
@@ -340,6 +386,15 @@ class _HomeScreenState extends State<HomeScreen> {
                         MaterialPageRoute(
                           builder: (_) =>
                               DeviceDetailsScreen(result: recentScan),
+                        ),
+                      );
+                    } else if (recentScan.type ==
+                        ScanResultType.unableToConfirm) {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              UnableToConfirmScreen(result: recentScan),
                         ),
                       );
                     } else {
@@ -359,16 +414,22 @@ class _HomeScreenState extends State<HomeScreen> {
                         decoration: BoxDecoration(
                           color: recentScan.isFlagged
                               ? AppColors.amberLight
-                              : AppColors.surfaceContainer,
+                              : recentScan.isInconclusive
+                                  ? AppColors.surfaceContainerHigh
+                                  : AppColors.surfaceContainer,
                           shape: BoxShape.circle,
                         ),
                         child: Icon(
                           recentScan.isFlagged
                               ? Icons.warning_rounded
-                              : Icons.check_circle_rounded,
+                              : recentScan.isInconclusive
+                                  ? Icons.help_outline_rounded
+                                  : Icons.check_circle_rounded,
                           color: recentScan.isFlagged
                               ? AppColors.softAmber
-                              : AppColors.naturalTeal,
+                              : recentScan.isInconclusive
+                                  ? AppColors.textSecondary
+                                  : AppColors.naturalTeal,
                           size: 24,
                         ),
                       ),
@@ -380,7 +441,9 @@ class _HomeScreenState extends State<HomeScreen> {
                             Text(
                               recentScan.isFlagged
                                   ? 'Possible indicator noted'
-                                  : 'No indicators found',
+                                  : recentScan.isInconclusive
+                                      ? 'Unable to confirm'
+                                      : 'No indicators found',
                               style: const TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
@@ -467,7 +530,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Ambient Mode Active',
+                            'On-Device Privacy Active',
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
@@ -475,7 +538,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ),
                           Text(
-                            'Background reflections muted',
+                            'All checks run locally on your phone',
                             style: TextStyle(
                               fontSize: 11,
                               color: AppColors.textSecondary,
@@ -511,6 +574,8 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ),
+        );
+      },
     );
   }
 }

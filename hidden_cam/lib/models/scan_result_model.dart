@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'check_execution_result.dart';
 
 enum ScanResultType {
   normal,
@@ -18,6 +19,7 @@ class ScanResultModel {
   final String? detailsNotes;
   final String? approximateArea;
   final bool isDemo;
+  final List<CheckExecutionResult> checkResults;
 
   const ScanResultModel({
     required this.id,
@@ -30,7 +32,8 @@ class ScanResultModel {
     this.frequencyBand,
     this.detailsNotes,
     this.approximateArea,
-    this.isDemo = true,
+    this.isDemo = false,
+    this.checkResults = const [],
   });
 
   bool get isFlagged => type == ScanResultType.possibleIndicator;
@@ -50,25 +53,41 @@ class ScanResultModel {
       'detailsNotes': detailsNotes,
       'approximateArea': approximateArea,
       'isDemo': isDemo,
+      'checkResults': checkResults.map((c) => c.toMap()).toList(),
     };
   }
 
   factory ScanResultModel.fromMap(Map<String, dynamic> map) {
+    final rawChecks = map['checkResults'];
+    final parsedChecks = <CheckExecutionResult>[];
+    if (rawChecks is List) {
+      for (final item in rawChecks) {
+        if (item is Map<String, dynamic>) {
+          parsedChecks.add(CheckExecutionResult.fromMap(item));
+        } else if (item is Map) {
+          parsedChecks.add(
+            CheckExecutionResult.fromMap(Map<String, dynamic>.from(item)),
+          );
+        }
+      }
+    }
+
     return ScanResultModel(
       id: map['id'] ?? '',
       timestamp: DateTime.tryParse(map['timestamp'] ?? '') ?? DateTime.now(),
       type: ScanResultType.values.firstWhere(
         (e) => e.name == map['type'],
-        orElse: () => ScanResultType.normal,
+        orElse: () => ScanResultType.unableToConfirm,
       ),
-      methodTitle: map['methodTitle'] ?? 'Visual Check',
-      location: map['location'] ?? 'Living Room',
+      methodTitle: map['methodTitle'] ?? 'Device Check',
+      location: map['location'] ?? 'Current Space',
       deviceName: map['deviceName'],
       signalDbm: map['signalDbm'],
       frequencyBand: map['frequencyBand'],
       detailsNotes: map['detailsNotes'],
       approximateArea: map['approximateArea'],
-      isDemo: map['isDemo'] ?? true,
+      isDemo: map['isDemo'] ?? false,
+      checkResults: parsedChecks,
     );
   }
 
@@ -82,9 +101,10 @@ class ScanResultModel {
           id: 'SL-8042',
           timestamp: DateTime.now().subtract(const Duration(minutes: 18)),
           type: ScanResultType.normal,
-          methodTitle: 'Dual-band RF & Lens Check',
-          location: 'Restroom Suite',
-          detailsNotes: 'RF Spectrum: Clear. Infrared: 0 Pulses.',
+          methodTitle: 'Magnetic Sensor Check',
+          location: 'Sample Entry (Demo)',
+          detailsNotes:
+              'Example baseline entry: 44.2 µT baseline, Δ 2.1 µT variation.',
           isDemo: true,
         ),
         ScanResultModel(
@@ -92,39 +112,23 @@ class ScanResultModel {
           timestamp: DateTime.now().subtract(const Duration(hours: 3, minutes: 20)),
           type: ScanResultType.possibleIndicator,
           methodTitle: 'Full Multi-Spectrum Check',
-          location: 'Living Room (East corner)',
-          deviceName: 'Unknown electronic device',
+          location: 'Sample Entry (Demo)',
+          deviceName: 'Sample flagged observation',
           signalDbm: '-68 dBm',
-          frequencyBand: '2.4GHz RF Beacon',
-          approximateArea: '~1.8m radius',
-          detailsNotes: 'Frequent beacon broadcasts observed near TV console.',
-          isDemo: true,
-        ),
-        ScanResultModel(
-          id: 'SL-8038',
-          timestamp: DateTime.now().subtract(const Duration(days: 1, hours: 2)),
-          type: ScanResultType.normal,
-          methodTitle: 'Optical Lens Reflection',
-          location: 'Bedroom Clock Area',
-          detailsNotes: 'No anomalous optical glare points identified.',
-          isDemo: true,
-        ),
-        ScanResultModel(
-          id: 'SL-8035',
-          timestamp: DateTime.now().subtract(const Duration(days: 1, hours: 8)),
-          type: ScanResultType.normal,
-          methodTitle: 'Bluetooth BLE Sweeper',
-          location: 'Study & Desk Area',
-          detailsNotes: 'Only authorized user peripherals found.',
+          frequencyBand: '2.4 GHz',
+          approximateArea: 'Immediate vicinity',
+          detailsNotes:
+              'Example indicator record from starter history.',
           isDemo: true,
         ),
         ScanResultModel(
           id: 'SL-8022',
           timestamp: DateTime.now().subtract(const Duration(days: 2, hours: 4)),
           type: ScanResultType.unableToConfirm,
-          methodTitle: 'Wi-Fi & RF Spectrum Probe',
-          location: 'Hotel Hallway & Entry',
-          detailsNotes: 'High external interference; inconclusive check.',
+          methodTitle: 'Wi-Fi + Bluetooth Check',
+          location: 'Sample Entry (Demo)',
+          detailsNotes:
+              'Example inconclusive check when permissions were unavailable.',
           isDemo: true,
         ),
       ];

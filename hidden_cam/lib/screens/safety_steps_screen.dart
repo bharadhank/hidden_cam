@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../core/theme/app_colors.dart';
+import '../services/storage_service.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/rounded_card.dart';
 import '../guide/guide.dart';
@@ -59,6 +61,9 @@ class _SafetyStepsScreenState extends State<SafetyStepsScreen> {
   ];
 
   void _toggleStep(int index) {
+    if (StorageService().isHapticEnabled) {
+      HapticFeedback.selectionClick();
+    }
     setState(() {
       if (_completedSteps.contains(index)) {
         _completedSteps.remove(index);

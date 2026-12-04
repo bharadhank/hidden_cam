@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
 import '../core/constants/app_strings.dart';
+import '../models/check_execution_result.dart';
 import '../models/scan_result_model.dart';
 import '../controllers/shield_animation_controller.dart';
+import '../services/storage_service.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/rounded_card.dart';
+import '../widgets/check_breakdown_card.dart';
 import '../guide/guide.dart';
 import 'safety_steps_screen.dart';
 import 'scan_method_selection_screen.dart';
@@ -39,6 +42,7 @@ class NormalResultScreen extends StatelessWidget {
                 state: ShieldState.safe,
                 size: 130,
                 showRings: false,
+                isReducedMotion: StorageService().isReducedMotion,
               ),
 
               const SizedBox(height: 18),
@@ -154,85 +158,57 @@ class NormalResultScreen extends StatelessWidget {
                       icon: Icons.radar_rounded,
                       title: 'Scan method',
                       subtitle: result.methodTitle,
-                      value: 'Visual Check',
+                      value: '${result.checkResults.where((c) => c.status.didComplete).length}/${result.checkResults.isEmpty ? 1 : result.checkResults.length} checks',
                     ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceContainerLow,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Row(
-                              children: [
-                                Icon(
-                                  Icons.wifi_tethering_rounded,
-                                  size: 16,
-                                  color: AppColors.naturalTeal,
-                                ),
-                                SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    'RF Spectrum: Clear',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.deepForestGreen,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                    if (result.checkResults.isEmpty) ...[
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.surfaceContainerLow,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Row(
+                                children: [
+                                  Icon(
+                                    Icons.info_outline_rounded,
+                                    size: 16,
+                                    color: AppColors.naturalTeal,
                                   ),
-                                ),
-                              ],
+                                  SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      'Starter demo record',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.deepForestGreen,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceContainerLow,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Row(
-                              children: [
-                                Icon(
-                                  Icons.videocam_off_outlined,
-                                  size: 16,
-                                  color: AppColors.naturalTeal,
-                                ),
-                                SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    'Infrared: 0 Pulses',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.deepForestGreen,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
+
+              if (result.checkResults.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                CheckBreakdownCard(checkResults: result.checkResults),
+              ],
 
               const SizedBox(height: 16),
 

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
 import '../models/scan_method.dart';
-import '../models/scan_result_model.dart';
 import '../services/scan_service.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/rounded_card.dart';
@@ -18,7 +17,6 @@ class ScanMethodSelectionScreen extends StatefulWidget {
 
 class _ScanMethodSelectionScreenState extends State<ScanMethodSelectionScreen> {
   ScanMethod _selectedMethod = ScanMethod.availableMethods.first;
-  ScanResultType _targetOutcome = ScanResultType.normal;
   late FemaleGuideAnimationController _ariaController;
 
   @override
@@ -26,7 +24,8 @@ class _ScanMethodSelectionScreenState extends State<ScanMethodSelectionScreen> {
     super.initState();
     _ariaController = FemaleGuideAnimationController(
       initialState: GuideAnimationState.explaining,
-      initialSpeechText: 'Aria Tip: Infrared Glint checks camera lenses, while RF sweeping spots wireless signals.',
+      initialSpeechText:
+          'Aria Tip: Select an individual check or run all supported checks together.',
     );
   }
 
@@ -67,7 +66,7 @@ class _ScanMethodSelectionScreenState extends State<ScanMethodSelectionScreen> {
                     ),
                     const SizedBox(height: 6),
                     const Text(
-                      'Select a method tailored to your space. Each method inspects specific frequency or optical traits.',
+                      'Select a supported device check. Results reflect only actual sensor readings and permissions.',
                       style: TextStyle(
                         fontSize: 13,
                         color: AppColors.textSecondary,
@@ -76,7 +75,7 @@ class _ScanMethodSelectionScreenState extends State<ScanMethodSelectionScreen> {
                     ),
                     const SizedBox(height: 18),
 
-                    // Guide Explaining Widget
+                    // Guide Explaining Card
                     RoundedCard(
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                       backgroundColor: AppColors.surfaceContainerLow,
@@ -115,7 +114,7 @@ class _ScanMethodSelectionScreenState extends State<ScanMethodSelectionScreen> {
                                 ),
                                 SizedBox(height: 4),
                                 Text(
-                                  'Different hidden lenses react to light glints, while wireless bugs emit radio pulses. Choose a check below.',
+                                  'Each check inspects real phone hardware—camera, magnetometer, Wi-Fi, and Bluetooth—and reports unavailable features honestly.',
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: AppColors.textSecondary,
@@ -249,7 +248,6 @@ class _ScanMethodSelectionScreenState extends State<ScanMethodSelectionScreen> {
                               const Divider(height: 1, color: AppColors.outlineLight),
                               const SizedBox(height: 12),
 
-                              // Can Detect vs Cannot Detect
                               Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
@@ -269,7 +267,7 @@ class _ScanMethodSelectionScreenState extends State<ScanMethodSelectionScreen> {
                                         ),
                                         children: [
                                           const TextSpan(
-                                            text: 'Can detect: ',
+                                            text: 'What it checks: ',
                                             style: TextStyle(
                                               fontWeight: FontWeight.w700,
                                               color: AppColors.deepForestGreen,
@@ -289,7 +287,7 @@ class _ScanMethodSelectionScreenState extends State<ScanMethodSelectionScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   const Icon(
-                                    Icons.cancel_outlined,
+                                    Icons.info_outline_rounded,
                                     size: 15,
                                     color: AppColors.textTertiary,
                                   ),
@@ -304,7 +302,7 @@ class _ScanMethodSelectionScreenState extends State<ScanMethodSelectionScreen> {
                                         ),
                                         children: [
                                           const TextSpan(
-                                            text: 'Cannot detect: ',
+                                            text: 'Limitations: ',
                                             style: TextStyle(
                                               fontWeight: FontWeight.w700,
                                               color: AppColors.deepForestGreen,
@@ -323,66 +321,7 @@ class _ScanMethodSelectionScreenState extends State<ScanMethodSelectionScreen> {
                       );
                     }),
 
-                    // Testing Simulation Switch (Demonstration transparency per Section 8)
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(
-                                Icons.tune_rounded,
-                                size: 16,
-                                color: AppColors.naturalTeal,
-                              ),
-                              SizedBox(width: 6),
-                              Text(
-                                'Simulation Mode Preview',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.deepForestGreen,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          const Text(
-                            'Choose test scenario outcome for UI flow inspection:',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              _buildOutcomeChip(
-                                label: 'Clean (Normal)',
-                                type: ScanResultType.normal,
-                              ),
-                              const SizedBox(width: 8),
-                              _buildOutcomeChip(
-                                label: 'Indicator',
-                                type: ScanResultType.possibleIndicator,
-                              ),
-                              const SizedBox(width: 8),
-                              _buildOutcomeChip(
-                                label: 'Inconclusive',
-                                type: ScanResultType.unableToConfirm,
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
                   ],
                 ),
               ),
@@ -401,7 +340,6 @@ class _ScanMethodSelectionScreenState extends State<ScanMethodSelectionScreen> {
                     MaterialPageRoute(
                       builder: (_) => ActiveScanningScreen(
                         method: _selectedMethod,
-                        desiredOutcome: _targetOutcome,
                       ),
                     ),
                   );
@@ -409,37 +347,6 @@ class _ScanMethodSelectionScreenState extends State<ScanMethodSelectionScreen> {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildOutcomeChip({
-    required String label,
-    required ScanResultType type,
-  }) {
-    final isSelected = _targetOutcome == type;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => setState(() => _targetOutcome = type),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 7),
-          decoration: BoxDecoration(
-            color: isSelected ? AppColors.naturalTeal : Colors.white,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: isSelected ? AppColors.naturalTeal : AppColors.outline,
-            ),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: isSelected ? Colors.white : AppColors.deepForestGreen,
-            ),
-          ),
         ),
       ),
     );

@@ -1,4 +1,8 @@
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
 import '../core/theme/app_colors.dart';
 import '../core/constants/app_strings.dart';
 import '../services/storage_service.dart';
@@ -12,7 +16,8 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+class _SettingsScreenState extends State<SettingsScreen>
+    with WidgetsBindingObserver {
   final StorageService _storage = StorageService();
 
   late bool _isReducedMotion;
@@ -20,13 +25,104 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late bool _isHaptic;
   late bool _onDeviceOnly;
 
+  PermissionStatus _cameraStatus = PermissionStatus.denied;
+  PermissionStatus _bluetoothStatus = PermissionStatus.denied;
+  PermissionStatus _networkStatus = PermissionStatus.denied;
+  bool _checkingPermissions = false;
+
+  bool get _isFlutterTest =>
+      !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _syncPreferences();
+    _refreshPermissions();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshPermissions();
+    }
+  }
+
+  void _syncPreferences() {
     _isReducedMotion = _storage.isReducedMotion;
     _isAudioCues = _storage.isAudioCuesEnabled;
     _isHaptic = _storage.isHapticEnabled;
     _onDeviceOnly = _storage.onDeviceOnly;
+  }
+
+  Future<void> _refreshPermissions() async {
+    if (_isFlutterTest || (!kIsWeb && !Platform.isAndroid && !Platform.isIOS)) {
+      return;
+    }
+    setState(() => _checkingPermissions = true);
+    try {
+      final cam = await Permission.camera.status;
+      final bt = await Permission.bluetoothScan.status;
+      final loc = await Permission.locationWhenInUse.status;
+      final nearby = await Permission.nearbyWifiDevices.status;
+      if (!mounted) return;
+      setState(() {
+        _cameraStatus = cam;
+        _bluetoothStatus = bt;
+        _networkStatus = nearby.isGranted ? nearby : loc;
+        _checkingPermissions = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _checkingPermissions = false);
+    }
+  }
+
+  Future<void> _requestOrOpenSettings(List<Permission> permissions) async {
+    if (_isFlutterTest || (!kIsWeb && !Platform.isAndroid && !Platform.isIOS)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Runtime device permissions apply on Android/iOS.'),
+        ),
+      );
+      return;
+    }
+    try {
+      final results = await permissions.request();
+      final anyPermanentlyDenied =
+          results.values.any((s) => s.isPermanentlyDenied);
+      if (anyPermanentlyDenied) {
+        await openAppSettings();
+      }
+      await _refreshPermissions();
+    } catch (_) {
+      await openAppSettings();
+    }
+  }
+
+  Future<void> _exportPrivacyLogs() async {
+    final scans = _storage.getScanHistory();
+    final reports = _storage.getSavedReports();
+    final text = _storage.buildAuditExportText();
+
+    await Clipboard.setData(ClipboardData(text: text));
+    if (_isHaptic) {
+      await HapticFeedback.lightImpact();
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Copied ${scans.length} scan record(s) and ${reports.length} report(s) to clipboard.',
+        ),
+      ),
+    );
   }
 
   @override
@@ -105,7 +201,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 20),
 
               // Section 2: Sensor & Permissions Manager
-              _buildSectionTitle('DEVICE PERMISSIONS'),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _buildSectionTitle('DEVICE PERMISSIONS'),
+                  if (_checkingPermissions)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 8),
+                      child: SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                ],
+              ),
               RoundedCard(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -114,8 +224,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       icon: Icons.camera_alt_outlined,
                       title: 'Camera Access',
                       reason:
-                          'Required for optical reflection and flashlight analysis.',
-                      isGranted: true,
+                          'Required for optical reflection, flashlight, and IR visual checks.',
+                      status: _cameraStatus,
+                      onTap: () =>
+                          _requestOrOpenSettings([Permission.camera]),
                     ),
                     const SizedBox(height: 12),
                     const Divider(height: 1, color: AppColors.outlineLight),
@@ -124,18 +236,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       icon: Icons.bluetooth_rounded,
                       title: 'Bluetooth & Nearby Devices',
                       reason:
-                          'Enables passive detection of unclassified BLE beacons.',
-                      isGranted: true,
+                          'Enables passive discovery of nearby BLE advertisements.',
+                      status: _bluetoothStatus,
+                      onTap: () => _requestOrOpenSettings([
+                        Permission.bluetoothScan,
+                        Permission.bluetoothConnect,
+                      ]),
                     ),
                     const SizedBox(height: 12),
                     const Divider(height: 1, color: AppColors.outlineLight),
                     const SizedBox(height: 12),
                     _buildPermissionItem(
                       icon: Icons.wifi_find_rounded,
-                      title: 'Local Network',
+                      title: 'Local Network & Location',
                       reason:
-                          'Used to assess Wi-Fi access points and hidden SSIDs.',
-                      isGranted: true,
+                          'Used by Android to read Wi-Fi info and discover local LAN devices.',
+                      status: _networkStatus,
+                      onTap: () => _requestOrOpenSettings([
+                        Permission.locationWhenInUse,
+                        Permission.nearbyWifiDevices,
+                      ]),
                     ),
                   ],
                 ),
@@ -153,7 +273,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       icon: Icons.motion_photos_off_outlined,
                       title: 'Reduced Motion',
                       subtitle:
-                          'Replaces continuous 3D rotations and concentric ring animations with gentle static states.',
+                          'Minimizes continuous shield and radar ring animations for visual comfort.',
                       value: _isReducedMotion,
                       onChanged: (val) async {
                         await _storage.setReducedMotion(val);
@@ -164,7 +284,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     _buildSwitchTile(
                       icon: Icons.volume_up_outlined,
                       title: 'Gentle Audio Guidance',
-                      subtitle: 'Calm audio chimes at start and end of sweeps.',
+                      subtitle: 'Calm audio cues for guided checks.',
                       value: _isAudioCues,
                       onChanged: (val) async {
                         await _storage.setAudioCuesEnabled(val);
@@ -175,10 +295,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     _buildSwitchTile(
                       icon: Icons.vibration_rounded,
                       title: 'Haptic Guidance',
-                      subtitle: 'Soft tactile pulse when completing checks.',
+                      subtitle: 'Soft tactile feedback when completing steps.',
                       value: _isHaptic,
                       onChanged: (val) async {
                         await _storage.setHapticEnabled(val);
+                        if (val) {
+                          await HapticFeedback.selectionClick();
+                        }
                         setState(() => _isHaptic = val);
                       },
                     ),
@@ -238,19 +361,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ),
                       subtitle: const Text(
-                        'Save summary text of all offline scan checks',
+                        'Copy offline scan & report summary to clipboard',
                         style: TextStyle(fontSize: 12),
                       ),
                       trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Offline audit log exported to device clipboard.',
-                            ),
-                          ),
-                        );
-                      },
+                      onTap: _exportPrivacyLogs,
                     ),
                   ],
                 ),
@@ -388,52 +503,76 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required IconData icon,
     required String title,
     required String reason,
-    required bool isGranted,
+    required PermissionStatus status,
+    required VoidCallback onTap,
   }) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, size: 20, color: AppColors.naturalTeal),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.deepForestGreen,
-                ),
+    final bool isGranted = status.isGranted || status.isLimited;
+    final bool isPermanentlyDenied = status.isPermanentlyDenied;
+
+    final String badgeLabel = isGranted
+        ? 'Granted'
+        : (isPermanentlyDenied ? 'Settings' : 'Tap to Allow');
+    final Color badgeBg = isGranted
+        ? AppColors.surfaceContainer
+        : (isPermanentlyDenied
+            ? AppColors.coralLight
+            : AppColors.amberLight);
+    final Color badgeFg = isGranted
+        ? AppColors.naturalTeal
+        : (isPermanentlyDenied ? AppColors.mutedCoral : AppColors.softAmber);
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 20, color: AppColors.naturalTeal),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.deepForestGreen,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    reason,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 2),
-              Text(
-                reason,
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ],
-          ),
-        ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          decoration: BoxDecoration(
-            color: AppColors.surfaceContainer,
-            borderRadius: BorderRadius.circular(9999),
-          ),
-          child: const Text(
-            'Granted',
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-              color: AppColors.naturalTeal,
             ),
-          ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: badgeBg,
+                borderRadius: BorderRadius.circular(9999),
+              ),
+              child: Text(
+                badgeLabel,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  color: badgeFg,
+                ),
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../core/theme/app_colors.dart';
 import '../models/scan_result_model.dart';
 import '../models/report_issue_model.dart';
@@ -20,8 +21,9 @@ class _ReportScreenState extends State<ReportScreen> {
   ReportNoticeType _selectedType = ReportNoticeType.suspiciousDevice;
   final TextEditingController _locationController = TextEditingController();
   final TextEditingController _notesController = TextEditingController();
-  bool _hasPhotoAttached = true;
+  bool _hasPhotoAttached = false;
   bool _consentGiven = true;
+  bool _isSaving = false;
   final int _maxChars = 280;
 
   @override
@@ -30,6 +32,7 @@ class _ReportScreenState extends State<ReportScreen> {
     if (widget.prefillResult != null) {
       _locationController.text = widget.prefillResult!.location;
       _notesController.text = widget.prefillResult!.detailsNotes ?? '';
+      _hasPhotoAttached = true;
     }
   }
 
@@ -40,29 +43,47 @@ class _ReportScreenState extends State<ReportScreen> {
     super.dispose();
   }
 
-  void _submitReport() {
-    if (!_consentGiven) {
+  Future<void> _submitReport() async {
+    if (_isSaving) return;
+
+    final location = _locationController.text.trim();
+    final notes = _notesController.text.trim();
+
+    if (location.isEmpty && notes.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please confirm local consent before filing.'),
+          content: Text('Please enter a location or brief observation note.'),
         ),
       );
       return;
     }
 
+    if (!_consentGiven) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please confirm local consent before saving.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isSaving = true);
+
     final newReport = ReportIssueModel(
       id: 'REP-${(DateTime.now().millisecondsSinceEpoch % 10000) + 1000}',
       noticeType: _selectedType,
-      location: _locationController.text.trim().isEmpty
-          ? 'Hotel Suite Room 402'
-          : _locationController.text.trim(),
-      notes: _notesController.text.trim(),
+      location: location.isEmpty ? 'Unspecified location' : location,
+      notes: notes,
       hasPhotoAttached: _hasPhotoAttached,
       timestamp: DateTime.now(),
       consentGiven: _consentGiven,
     );
 
-    StorageService().saveReport(newReport);
+    await StorageService().saveReport(newReport);
+    if (StorageService().isHapticEnabled) {
+      await HapticFeedback.mediumImpact();
+    }
+    if (!mounted) return;
 
     Navigator.pushReplacement(
       context,
@@ -400,7 +421,7 @@ class _ReportScreenState extends State<ReportScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Attach visual snapshot',
+                            'Link recent scan context',
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
@@ -408,7 +429,7 @@ class _ReportScreenState extends State<ReportScreen> {
                             ),
                           ),
                           Text(
-                            'Help verify with local scan history',
+                            'Reference recent local scan readings in this record',
                             style: TextStyle(
                               fontSize: 11,
                               color: AppColors.textSecondary,
@@ -470,6 +491,7 @@ class _ReportScreenState extends State<ReportScreen> {
               PrimaryButton(
                 text: 'Submit Report',
                 icon: Icons.arrow_forward_rounded,
+                isLoading: _isSaving,
                 onPressed: _submitReport,
               ),
 

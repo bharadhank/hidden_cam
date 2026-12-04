@@ -1,20 +1,26 @@
+import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
+import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
 import '../core/theme/app_colors.dart';
+import '../models/check_execution_result.dart';
 import '../models/scan_method.dart';
-import '../models/scan_result_model.dart';
+import '../services/hardware_scanner_channel.dart';
 import '../services/scan_service.dart';
 import '../widgets/primary_button.dart';
 import 'processing_screen.dart';
 
+enum _VisualStage { none, cameraFlashlight, infrared }
+
 class ActiveScanningScreen extends StatefulWidget {
   final ScanMethod method;
-  final ScanResultType desiredOutcome;
 
   const ActiveScanningScreen({
     super.key,
     required this.method,
-    this.desiredOutcome = ScanResultType.normal,
   });
 
   @override
@@ -26,6 +32,22 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
   final ScanService _scanService = ScanService();
   late AnimationController _radarSweepController;
 
+  final List<CheckExecutionResult> _collectedResults = [];
+  bool _disposed = false;
+  bool _finished = false;
+
+  // Camera + Flashlight / IR live state
+  _VisualStage _visualStage = _VisualStage.none;
+  CameraController? _cameraController;
+  List<CameraDescription> _cameras = const [];
+  int _selectedCameraIndex = 0;
+  bool _torchOn = false;
+  bool _hasFlash = false;
+  bool _cameraPermissionGranted = false;
+  bool _cameraPermanentlyDenied = false;
+  bool _cameraInitializing = false;
+  String? _cameraError;
+
   @override
   void initState() {
     super.initState();
@@ -33,52 +55,367 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
       vsync: this,
       duration: const Duration(milliseconds: 2800),
     )..repeat();
-    _startScan();
+    _scanService.resetTelemetry();
+    _beginWorkflow();
   }
 
-  void _startScan() {
-    _scanService.startScan(
-      desiredResultType: widget.desiredOutcome,
-      onComplete: (result) {
-        if (!mounted) return;
-        Navigator.pushReplacement(
-          context,
-          PageRouteBuilder(
-            pageBuilder: (ctx, anim, secAnim) => ProcessingScreen(result: result),
-            transitionsBuilder: (ctx, anim, secAnim, child) {
-              return FadeTransition(opacity: anim, child: child);
-            },
-            transitionDuration: const Duration(milliseconds: 350),
-          ),
-        );
-      },
+  bool get _isFlutterTest =>
+      !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+
+  Future<void> _beginWorkflow() async {
+    if (_isFlutterTest) {
+      // Allow widget smoke tests to render safely without platform plugins.
+      return;
+    }
+
+    try {
+      switch (widget.method.type) {
+        case ScanMethodType.cameraFlashlight:
+          await _enterVisualStage(_VisualStage.cameraFlashlight);
+          break;
+        case ScanMethodType.infraredCheck:
+          await _enterVisualStage(_VisualStage.infrared);
+          break;
+        case ScanMethodType.magneticSensor:
+          _scanService.updateTelemetry(
+            progress: 10,
+            statusText: 'Starting magnetometer sweep...',
+          );
+          final magResult = await _scanService.runMagneticSensorCheck(
+            progressStart: 10,
+            progressEnd: 100,
+          );
+          _collectedResults.add(magResult);
+          _completeWorkflow();
+          break;
+        case ScanMethodType.wifiBluetooth:
+          _scanService.updateTelemetry(
+            progress: 10,
+            statusText: 'Starting Wi-Fi & Bluetooth check...',
+          );
+          final netResult = await _scanService.runWifiBluetoothCheck(
+            progressStart: 10,
+            progressEnd: 100,
+          );
+          _collectedResults.add(netResult);
+          _completeWorkflow();
+          break;
+        case ScanMethodType.multiSpectrum:
+          // Phase 1: Wi-Fi & Bluetooth discovery
+          final netResult = await _scanService.runWifiBluetoothCheck(
+            progressStart: 5,
+            progressEnd: 35,
+          );
+          if (_disposed || _finished) return;
+          _collectedResults.add(netResult);
+
+          // Phase 2: Magnetometer sweep
+          final magResult = await _scanService.runMagneticSensorCheck(
+            progressStart: 35,
+            progressEnd: 65,
+          );
+          if (_disposed || _finished) return;
+          _collectedResults.add(magResult);
+
+          // Phase 3: Guided Camera + Flashlight visual check
+          await _enterVisualStage(_VisualStage.cameraFlashlight, progress: 72);
+          break;
+      }
+    } catch (e) {
+      if (_disposed || _finished) return;
+      _collectedResults.add(
+        CheckExecutionResult(
+          checkId: 'workflow_error',
+          title: widget.method.title,
+          status: CheckExecutionStatus.failed,
+          summary: 'Scan encountered an unexpected error: $e',
+        ),
+      );
+      _completeWorkflow();
+    }
+  }
+
+  Future<void> _enterVisualStage(
+    _VisualStage stage, {
+    int progress = 45,
+  }) async {
+    if (_disposed || _finished) return;
+
+    await _disposeCamera();
+    if (!mounted) return;
+
+    setState(() {
+      _visualStage = stage;
+      _cameraInitializing = true;
+      _cameraError = null;
+      _torchOn = false;
+    });
+
+    _scanService.updateTelemetry(
+      progress: progress,
+      statusText: stage == _VisualStage.infrared
+          ? 'Preparing camera for Infrared (IR) visual inspection...'
+          : 'Preparing camera & flashlight for optical reflection check...',
+      lensStatus: 'Initializing camera...',
     );
+
+    bool granted = false;
+    bool permanentlyDenied = false;
+
+    try {
+      if (kIsWeb || Platform.isAndroid || Platform.isIOS) {
+        final status = await Permission.camera.request();
+        granted = status.isGranted;
+        permanentlyDenied = status.isPermanentlyDenied;
+      }
+    } catch (_) {
+      granted = false;
+    }
+
+    if (_disposed || _finished || !mounted) return;
+
+    if (!granted) {
+      setState(() {
+        _cameraPermissionGranted = false;
+        _cameraPermanentlyDenied = permanentlyDenied;
+        _cameraInitializing = false;
+        _cameraError = permanentlyDenied
+            ? 'Camera permission is permanently denied. Enable it in App Settings or skip this check.'
+            : 'Camera permission was denied. Grant permission to inspect visually or skip.';
+      });
+      _scanService.updateTelemetry(
+        lensStatus: 'Permission Denied',
+        statusText: 'Camera permission required for visual inspection.',
+      );
+      return;
+    }
+
+    try {
+      final caps = await HardwareScannerChannel.getCameraCapabilities();
+      final cameras = await availableCameras();
+
+      if (_disposed || _finished || !mounted) return;
+
+      if (cameras.isEmpty) {
+        setState(() {
+          _cameraPermissionGranted = true;
+          _hasFlash = false;
+          _cameraInitializing = false;
+          _cameraError = 'No usable camera found on this device.';
+        });
+        _scanService.updateTelemetry(
+          lensStatus: 'No Camera',
+          statusText: 'No camera hardware detected.',
+        );
+        return;
+      }
+
+      // Prefer rear camera first for Flashlight check; allow switching in IR check
+      int preferredIndex = cameras.indexWhere(
+        (c) => c.lensDirection == CameraLensDirection.back,
+      );
+      if (preferredIndex < 0) preferredIndex = 0;
+
+      _cameras = cameras;
+      _selectedCameraIndex = preferredIndex;
+      _hasFlash = caps['hasFlash'] == true ||
+          cameras[preferredIndex].lensDirection == CameraLensDirection.back;
+      _cameraPermissionGranted = true;
+
+      await _startCameraAtIndex(preferredIndex);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _cameraPermissionGranted = true;
+        _cameraInitializing = false;
+        _cameraError = 'Unable to open camera preview: $e';
+      });
+      _scanService.updateTelemetry(
+        lensStatus: 'Camera Unavailable',
+        statusText: 'Camera initialization failed.',
+      );
+    }
   }
 
-  void _stopScanEarly() {
-    _scanService.stopScan();
-    final currentResult = ScanResultModel(
-      id: 'SL-${DateTime.now().millisecondsSinceEpoch % 10000}',
-      timestamp: DateTime.now(),
-      type: widget.desiredOutcome,
-      methodTitle: widget.method.title,
-      location: 'Inspected Zone',
-      detailsNotes: 'Scan ended manually by user.',
-      isDemo: true,
+  Future<void> _startCameraAtIndex(int index) async {
+    await _disposeCamera();
+    if (_disposed || _finished || _cameras.isEmpty) return;
+
+    final desc = _cameras[index];
+    final controller = CameraController(
+      desc,
+      ResolutionPreset.medium,
+      enableAudio: false,
+    );
+
+    try {
+      await controller.initialize().timeout(const Duration(seconds: 8));
+      if (_disposed || _finished || !mounted) {
+        await controller.dispose();
+        return;
+      }
+
+      bool flashReady = false;
+      if (_visualStage == _VisualStage.cameraFlashlight &&
+          desc.lensDirection == CameraLensDirection.back) {
+        try {
+          await controller.setFlashMode(FlashMode.off);
+          flashReady = true;
+        } catch (_) {
+          flashReady = false;
+        }
+      }
+
+      setState(() {
+        _cameraController = controller;
+        _selectedCameraIndex = index;
+        _hasFlash = flashReady;
+        _torchOn = false;
+        _cameraInitializing = false;
+        _cameraError = null;
+      });
+
+      _scanService.updateTelemetry(
+        lensStatus: _visualStage == _VisualStage.infrared
+            ? 'IR Preview (${desc.lensDirection.name})'
+            : (flashReady ? 'Preview + Torch Ready' : 'Preview Ready (No Flash)'),
+        statusText: _visualStage == _VisualStage.infrared
+            ? 'Aim camera slowly in dim light to check for pulsing IR light.'
+            : 'Sweep objects slowly; tap Flashlight to check curved reflections.',
+      );
+    } catch (e) {
+      await controller.dispose();
+      if (!mounted) return;
+      setState(() {
+        _cameraInitializing = false;
+        _cameraError = 'Camera preview could not start: $e';
+      });
+    }
+  }
+
+  Future<void> _toggleTorch() async {
+    final controller = _cameraController;
+    if (controller == null || !controller.value.isInitialized || !_hasFlash) {
+      return;
+    }
+    final nextState = !_torchOn;
+    try {
+      await controller.setFlashMode(
+        nextState ? FlashMode.torch : FlashMode.off,
+      );
+      if (!mounted) return;
+      setState(() => _torchOn = nextState);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _hasFlash = false;
+        _torchOn = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Flashlight torch is unavailable on this camera.'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Future<void> _switchCamera() async {
+    if (_cameras.length < 2) return;
+    final nextIndex = (_selectedCameraIndex + 1) % _cameras.length;
+    setState(() => _cameraInitializing = true);
+    await _startCameraAtIndex(nextIndex);
+  }
+
+  Future<void> _recordVisualObservation(bool? spottedIndicator) async {
+    if (_disposed || _finished) return;
+
+    final bool isIr = _visualStage == _VisualStage.infrared;
+    final result = _scanService.buildVisualCameraCheckResult(
+      isInfrared: isIr,
+      permissionGranted: _cameraPermissionGranted,
+      permissionPermanentlyDenied: _cameraPermanentlyDenied,
+      cameraAvailable:
+          _cameraController != null && _cameraController!.value.isInitialized,
+      flashAvailable: _hasFlash,
+      userSpottedIndicator: spottedIndicator,
+      errorMessage: _cameraError,
+    );
+    _collectedResults.add(result);
+
+    if (widget.method.type == ScanMethodType.multiSpectrum &&
+        _visualStage == _VisualStage.cameraFlashlight) {
+      await _enterVisualStage(_VisualStage.infrared, progress: 88);
+      return;
+    }
+
+    await _disposeCamera();
+    _scanService.updateTelemetry(progress: 100);
+    _completeWorkflow();
+  }
+
+  Future<void> _disposeCamera() async {
+    final controller = _cameraController;
+    _cameraController = null;
+    if (controller != null) {
+      try {
+        if (controller.value.isInitialized && _torchOn) {
+          await controller.setFlashMode(FlashMode.off);
+        }
+      } catch (_) {}
+      try {
+        await controller.dispose();
+      } catch (_) {}
+    }
+  }
+
+  void _completeWorkflow({bool timedOut = false}) {
+    if (_disposed || _finished || !mounted) return;
+    _finished = true;
+
+    final finalResult = _scanService.finalizeAndSave(
+      method: widget.method,
+      checkResults: List.unmodifiable(_collectedResults),
+      timedOut: timedOut,
     );
 
     Navigator.pushReplacement(
       context,
-      MaterialPageRoute(
-        builder: (_) => ProcessingScreen(result: currentResult),
+      PageRouteBuilder(
+        pageBuilder: (ctx, anim, secAnim) => ProcessingScreen(result: finalResult),
+        transitionsBuilder: (ctx, anim, secAnim, child) {
+          return FadeTransition(opacity: anim, child: child);
+        },
+        transitionDuration: const Duration(milliseconds: 350),
       ),
     );
   }
 
+  Future<void> _stopScanEarly() async {
+    if (_finished) return;
+    _scanService.stopScan();
+    await _disposeCamera();
+
+    if (_collectedResults.isEmpty) {
+      _collectedResults.add(
+        CheckExecutionResult(
+          checkId: 'cancelled',
+          title: widget.method.title,
+          status: CheckExecutionStatus.skipped,
+          summary: 'Scan was stopped by the user before readings completed.',
+        ),
+      );
+    }
+
+    _completeWorkflow();
+  }
+
   @override
   void dispose() {
+    _disposed = true;
     _radarSweepController.dispose();
     _scanService.stopScan();
+    _cameraController?.dispose();
     super.dispose();
   }
 
@@ -116,6 +453,7 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
               icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
               onPressed: () {
                 _scanService.stopScan();
+                _disposeCamera();
                 Navigator.pop(context);
               },
             ),
@@ -174,7 +512,7 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Modern Deep-Botanical Scanner Viewport
+                  // Dark-Botanical Scanner / Camera Viewport
                   Container(
                     padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
                     decoration: BoxDecoration(
@@ -202,7 +540,7 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
                     ),
                     child: Column(
                       children: [
-                        // Method Badge & Sweep Counter
+                        // Method Badge & Step Counter
                         Row(
                           children: [
                             Expanded(
@@ -247,109 +585,35 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
                                 vertical: 6,
                               ),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF5EC9BE).withValues(alpha: 0.16),
+                                color: const Color(0xFF5EC9BE)
+                                    .withValues(alpha: 0.16),
                                 borderRadius: BorderRadius.circular(9999),
                                 border: Border.all(
-                                  color: const Color(0xFF5EC9BE).withValues(alpha: 0.35),
+                                  color: const Color(0xFF5EC9BE)
+                                      .withValues(alpha: 0.35),
                                 ),
                               ),
                               child: Text(
-                                'STEP ${activePhase + 1}/4',
+                                '${telemetry.progress}%',
                                 style: const TextStyle(
-                                  fontSize: 10.5,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w800,
                                   color: Color(0xFF9DF2E9),
-                                  letterSpacing: 0.6,
+                                  fontFeatures: [FontFeature.tabularFigures()],
                                 ),
                               ),
                             ),
                           ],
                         ),
 
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 16),
 
-                        // Precision Radar + Shield Core (zero animated characters)
-                        SizedBox(
-                          width: 224,
-                          height: 224,
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              AnimatedBuilder(
-                                animation: _radarSweepController,
-                                builder: (context, _) {
-                                  return CustomPaint(
-                                    size: const Size(224, 224),
-                                    painter: _RadarSweepPainter(
-                                      sweepProgress: _radarSweepController.value,
-                                      accentColor: const Color(0xFF67D8CD),
-                                    ),
-                                  );
-                                },
-                              ),
-                              CustomPaint(
-                                size: const Size(224, 224),
-                                painter: _ScanGaugePainter(
-                                  progress: telemetry.progress / 100.0,
-                                  arcColor: const Color(0xFF5EC9BE),
-                                  trackColor: Colors.white.withValues(alpha: 0.14),
-                                ),
-                              ),
-                              // Central Shield & Percentage Readout
-                              Container(
-                                width: 126,
-                                height: 126,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  gradient: RadialGradient(
-                                    colors: [
-                                      const Color(0xFF2B6055).withValues(alpha: 0.92),
-                                      const Color(0xFF132D27).withValues(alpha: 0.96),
-                                    ],
-                                  ),
-                                  border: Border.all(
-                                    color: const Color(0xFF67D8CD).withValues(alpha: 0.4),
-                                    width: 1.5,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: const Color(0xFF5EC9BE).withValues(alpha: 0.22),
-                                      blurRadius: 22,
-                                      spreadRadius: 2,
-                                    ),
-                                  ],
-                                ),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    const Icon(
-                                      Icons.shield_outlined,
-                                      size: 26,
-                                      color: Color(0xFF7BE0D6),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      '${telemetry.progress}%',
-                                      style: const TextStyle(
-                                        fontSize: 30,
-                                        fontWeight: FontWeight.w800,
-                                        color: Colors.white,
-                                        height: 1.05,
-                                        fontFeatures: [FontFeature.tabularFigures()],
-                                      ),
-                                    ),
-                                    const SizedBox(height: 5),
-                                    _SignalBarsIndicator(
-                                      phase: _radarSweepController,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        if (_visualStage != _VisualStage.none)
+                          _buildVisualInspectionViewport()
+                        else
+                          _buildRadarViewport(telemetry),
 
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 16),
 
                         // Static Aria Coach & Live Status Strip
                         Container(
@@ -394,17 +658,19 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
                                         fontWeight: FontWeight.w700,
                                         color: Colors.white,
                                       ),
-                                      maxLines: 1,
+                                      maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      'Move slowly near vents, mirrors, clocks & outlets',
+                                      _visualStage == _VisualStage.infrared
+                                          ? 'Note: Many rear phone cameras block IR light; absence of a dot is not proof.'
+                                          : 'Readings reflect real sensors only — never proof of a hidden camera.',
                                       style: TextStyle(
-                                        fontSize: 11,
+                                        fontSize: 10.5,
                                         color: Colors.white.withValues(alpha: 0.72),
                                       ),
-                                      maxLines: 1,
+                                      maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ],
@@ -419,12 +685,12 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
 
                   const SizedBox(height: 14),
 
-                  // 4-Phase Sweep Progress Stepper
+                  // 4-Phase Progress Stepper
                   _PhaseStepperStrip(activePhase: activePhase),
 
                   const SizedBox(height: 14),
 
-                  // Unified Live Sensor Telemetry Card (full width, no text clipping)
+                  // Unified Live Hardware Telemetry Card
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 16,
@@ -439,35 +705,102 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
                     child: Column(
                       children: [
                         _TelemetryRow(
-                          icon: Icons.wifi_tethering_rounded,
-                          iconBg: AppColors.tealLight,
-                          iconColor: AppColors.naturalTeal,
-                          label: 'RF Spectrum',
-                          value: telemetry.rfStatus,
-                          badgeText: activePhase == 1 ? 'Sweeping' : 'Active',
+                          icon: Icons.explore_outlined,
+                          iconBg: AppColors.surfaceContainer,
+                          iconColor: AppColors.deepForestGreen,
+                          label: 'Magnetometer (µT)',
+                          value: telemetry.magneticStatus,
+                          badgeText: telemetry.currentMagneticUt != null
+                              ? 'Live'
+                              : 'Status',
                         ),
                         const Divider(height: 1, color: AppColors.outlineLight),
                         _TelemetryRow(
-                          icon: Icons.filter_center_focus_rounded,
-                          iconBg: AppColors.surfaceContainer,
-                          iconColor: AppColors.deepForestGreen,
-                          label: 'Optical Lens Reflection',
-                          value: telemetry.lensStatus,
-                          badgeText: activePhase == 2 ? 'Sampling' : 'Clear',
+                          icon: Icons.wifi_tethering_rounded,
+                          iconBg: AppColors.tealLight,
+                          iconColor: AppColors.naturalTeal,
+                          label: 'Wi-Fi & Local Network',
+                          value: telemetry.rfStatus,
+                          badgeText: telemetry.discoveredDevices.isNotEmpty
+                              ? '${telemetry.discoveredDevices.length} found'
+                              : 'LAN',
                         ),
                         const Divider(height: 1, color: AppColors.outlineLight),
                         _TelemetryRow(
                           icon: Icons.bluetooth_searching_rounded,
                           iconBg: AppColors.sageLight,
                           iconColor: AppColors.naturalTeal,
-                          label: 'BLE Proximity & Signal Floor',
-                          value:
-                              '${telemetry.bleCount} active nodes · ${telemetry.signalDbm.toInt()} dBm',
-                          badgeText: 'Nominal',
+                          label: 'Bluetooth BLE & Optics',
+                          value: telemetry.signalDbm != null
+                              ? '${telemetry.bleCount} BLE (${telemetry.signalDbm!.toInt()} dBm) · ${telemetry.lensStatus}'
+                              : '${telemetry.bleCount} BLE · ${telemetry.lensStatus}',
+                          badgeText: 'Real',
                         ),
                       ],
                     ),
                   ),
+
+                  if (telemetry.discoveredDevices.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppColors.outlineLight),
+                        boxShadow: [AppColors.softShadow],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Discovered Nearby Devices (${telemetry.discoveredDevices.length})',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.deepForestGreen,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          ...telemetry.discoveredDevices.take(4).map(
+                                (d) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 4),
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.devices_other_rounded,
+                                        size: 14,
+                                        color: AppColors.naturalTeal,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          '${d.name} (${d.category})',
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            color: AppColors.textSecondary,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      if (d.signalInfo != null)
+                                        Text(
+                                          d.signalInfo!,
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.deepForestGreen,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                        ],
+                      ),
+                    ),
+                  ],
 
                   const SizedBox(height: 20),
 
@@ -496,6 +829,282 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
           ),
         );
       },
+    );
+  }
+
+  Widget _buildRadarViewport(ScanTelemetry telemetry) {
+    return SizedBox(
+      width: 220,
+      height: 220,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          AnimatedBuilder(
+            animation: _radarSweepController,
+            builder: (context, _) {
+              return CustomPaint(
+                size: const Size(220, 220),
+                painter: _RadarSweepPainter(
+                  sweepProgress: _radarSweepController.value,
+                  accentColor: const Color(0xFF67D8CD),
+                ),
+              );
+            },
+          ),
+          CustomPaint(
+            size: const Size(220, 220),
+            painter: _ScanGaugePainter(
+              progress: telemetry.progress / 100.0,
+              arcColor: const Color(0xFF5EC9BE),
+              trackColor: Colors.white.withValues(alpha: 0.14),
+            ),
+          ),
+          Container(
+            width: 132,
+            height: 132,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(
+                colors: [
+                  const Color(0xFF2B6055).withValues(alpha: 0.92),
+                  const Color(0xFF132D27).withValues(alpha: 0.96),
+                ],
+              ),
+              border: Border.all(
+                color: const Color(0xFF67D8CD).withValues(alpha: 0.4),
+                width: 1.5,
+              ),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.shield_outlined,
+                  size: 24,
+                  color: Color(0xFF7BE0D6),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  telemetry.currentMagneticUt != null
+                      ? '${telemetry.currentMagneticUt!.toStringAsFixed(0)} µT'
+                      : '${telemetry.progress}%',
+                  style: const TextStyle(
+                    fontSize: 25,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    height: 1.05,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(height: 5),
+                _SignalBarsIndicator(phase: _radarSweepController),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildVisualInspectionViewport() {
+    final bool isIr = _visualStage == _VisualStage.infrared;
+    final controller = _cameraController;
+    final bool hasPreview =
+        controller != null && controller.value.isInitialized;
+
+    return Column(
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            height: 230,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: const Color(0xFF0E211D),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: const Color(0xFF67D8CD).withValues(alpha: 0.35),
+              ),
+            ),
+            child: _cameraInitializing
+                ? const Center(
+                    child: CircularProgressIndicator(
+                      color: Color(0xFF67D8CD),
+                    ),
+                  )
+                : hasPreview
+                    ? Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          CameraPreview(controller),
+                          // Subtle optical alignment reticle
+                          Center(
+                            child: Container(
+                              width: 120,
+                              height: 120,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: const Color(0xFF7BE0D6)
+                                      .withValues(alpha: 0.75),
+                                  width: 1.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                          // Torch / Camera switch controls
+                          Positioned(
+                            top: 10,
+                            right: 10,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (!isIr)
+                                  _OverlayControlButton(
+                                    icon: _torchOn
+                                        ? Icons.flash_on_rounded
+                                        : Icons.flash_off_rounded,
+                                    label: _hasFlash
+                                        ? (_torchOn ? 'Torch On' : 'Torch Off')
+                                        : 'No Flash',
+                                    active: _torchOn,
+                                    onTap: _hasFlash ? _toggleTorch : null,
+                                  ),
+                                if (isIr && _cameras.length > 1) ...[
+                                  const SizedBox(width: 6),
+                                  _OverlayControlButton(
+                                    icon: Icons.cameraswitch_rounded,
+                                    label: 'Switch Lens',
+                                    active: false,
+                                    onTap: _switchCamera,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      )
+                    : Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(
+                              Icons.videocam_off_outlined,
+                              size: 36,
+                              color: Color(0xFF9DF2E9),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              _cameraError ??
+                                  'Camera preview unavailable on this device.',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: Colors.white,
+                                height: 1.4,
+                              ),
+                            ),
+                            if (!_cameraPermissionGranted) ...[
+                              const SizedBox(height: 12),
+                              Wrap(
+                                spacing: 8,
+                                children: [
+                                  FilledButton.tonal(
+                                    onPressed: _cameraPermanentlyDenied
+                                        ? openAppSettings
+                                        : () => _enterVisualStage(_visualStage),
+                                    child: Text(
+                                      _cameraPermanentlyDenied
+                                          ? 'Open Settings'
+                                          : 'Retry Permission',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (hasPreview) ...[
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF5EC9BE),
+                    foregroundColor: const Color(0xFF102822),
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: () => _recordVisualObservation(false),
+                  icon: const Icon(Icons.check_rounded, size: 17),
+                  label: Text(
+                    isIr ? 'No IR Dot Seen' : 'No Glint Seen',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.softAmber,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: () => _recordVisualObservation(true),
+                  icon: const Icon(Icons.visibility_rounded, size: 17),
+                  label: Text(
+                    isIr ? 'Spotted Light' : 'Spotted Glint',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          TextButton(
+            onPressed: () => _recordVisualObservation(null),
+            child: const Text(
+              'Skip / Could not verify visually',
+              style: TextStyle(
+                fontSize: 11.5,
+                color: Color(0xFFA7DCD4),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ] else
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.white.withValues(alpha: 0.14),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              onPressed: () => _recordVisualObservation(null),
+              child: const Text('Continue Without Camera'),
+            ),
+          ),
+      ],
     );
   }
 
@@ -530,7 +1139,7 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
             ),
             const SizedBox(height: 14),
             Text(
-              'What it can detect:\n${widget.method.canDetect}',
+              'What it checks:\n${widget.method.canDetect}',
               style: const TextStyle(
                 fontSize: 13,
                 color: AppColors.deepForestGreen,
@@ -539,7 +1148,7 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
             ),
             const SizedBox(height: 10),
             Text(
-              'What it cannot detect:\n${widget.method.cannotDetect}',
+              'Limitations:\n${widget.method.cannotDetect}',
               style: const TextStyle(
                 fontSize: 13,
                 color: AppColors.textSecondary,
@@ -550,6 +1159,56 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
             PrimaryButton(
               text: 'Got it',
               onPressed: () => Navigator.pop(ctx),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OverlayControlButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback? onTap;
+
+  const _OverlayControlButton({
+    required this.icon,
+    required this.label,
+    required this.active,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: active
+              ? const Color(0xFF5EC9BE)
+              : Colors.black.withValues(alpha: 0.58),
+          borderRadius: BorderRadius.circular(9999),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 14,
+              color: active ? const Color(0xFF102822) : Colors.white,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: active ? const Color(0xFF102822) : Colors.white,
+              ),
             ),
           ],
         ),
@@ -609,7 +1268,7 @@ class _TelemetryRow extends StatelessWidget {
                 Text(
                   value,
                   style: const TextStyle(
-                    fontSize: 13.5,
+                    fontSize: 13,
                     fontWeight: FontWeight.w700,
                     color: AppColors.deepForestGreen,
                   ),
@@ -643,7 +1302,12 @@ class _TelemetryRow extends StatelessWidget {
 
 class _PhaseStepperStrip extends StatelessWidget {
   final int activePhase;
-  static const List<String> _labels = ['Calibrate', 'RF Band', 'Optics', 'Verify'];
+  static const List<String> _labels = [
+    'Network',
+    'Magnetic',
+    'Optical',
+    'Evaluate',
+  ];
 
   const _PhaseStepperStrip({required this.activePhase});
 
@@ -846,8 +1510,10 @@ class _ScanGaugePainter extends CustomPainter {
       final rOut = radius - 3.0;
 
       canvas.drawLine(
-        Offset(center.dx + math.cos(angle) * rIn, center.dy + math.sin(angle) * rIn),
-        Offset(center.dx + math.cos(angle) * rOut, center.dy + math.sin(angle) * rOut),
+        Offset(
+            center.dx + math.cos(angle) * rIn, center.dy + math.sin(angle) * rIn),
+        Offset(center.dx + math.cos(angle) * rOut,
+            center.dy + math.sin(angle) * rOut),
         tickPaint,
       );
     }

@@ -3,6 +3,7 @@ import '../core/theme/app_colors.dart';
 import '../models/report_issue_model.dart';
 import '../widgets/shield_3d_widget.dart';
 import '../controllers/shield_animation_controller.dart';
+import '../services/storage_service.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/rounded_card.dart';
 import 'main_navigation_shell.dart';
@@ -24,10 +25,11 @@ class ReportConfirmationScreen extends StatelessWidget {
               const SizedBox(height: 20),
 
               // Shield in SUCCESS animation state
-              const Shield3DWidget(
+              Shield3DWidget(
                 state: ShieldState.success,
                 size: 130,
                 showRings: false,
+                isReducedMotion: StorageService().isReducedMotion,
               ),
 
               const SizedBox(height: 24),
