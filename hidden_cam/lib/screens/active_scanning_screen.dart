@@ -10,6 +10,7 @@ import '../core/theme/app_colors.dart';
 import '../models/check_execution_result.dart';
 import '../models/scan_method.dart';
 import '../services/hardware_scanner_channel.dart';
+import '../services/optical_frame_analyzer.dart';
 import '../services/scan_service.dart';
 import '../services/storage_service.dart';
 import '../widgets/primary_button.dart';
@@ -55,6 +56,11 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
   double _maxZoom = 1.0;
   double _currentZoom = 1.0;
   bool _glintFilterOn = false;
+
+  final OpticalTemporalTracker _opticalTracker = OpticalTemporalTracker();
+  OpticalFrameStats? _latestFrameStats;
+  DateTime _lastFrameAnalyzedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _analyzingFrame = false;
 
   @override
   void initState() {
@@ -157,7 +163,9 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
       _cameraInitializing = true;
       _cameraError = null;
       _torchOn = false;
+      _latestFrameStats = null;
     });
+    _opticalTracker.reset();
 
     _scanService.updateTelemetry(
       progress: progress,
@@ -301,6 +309,8 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
             ? 'Aim camera slowly in dim light to check for pulsing IR light.'
             : 'Sweep objects slowly; tap Flashlight to check curved reflections.',
       );
+
+      await _startOpticalStream(controller);
     } catch (e) {
       await controller.dispose();
       if (!mounted) return;
@@ -345,6 +355,57 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
     await _startCameraAtIndex(nextIndex);
   }
 
+  Future<void> _startOpticalStream(CameraController controller) async {
+    if (_disposed || _finished || !controller.value.isInitialized) return;
+    try {
+      if (controller.value.isStreamingImages) return;
+      await controller.startImageStream((CameraImage image) {
+        if (_disposed || _finished || _analyzingFrame) return;
+        final now = DateTime.now();
+        if (now.difference(_lastFrameAnalyzedAt).inMilliseconds < 240) {
+          return;
+        }
+        _analyzingFrame = true;
+        _lastFrameAnalyzedAt = now;
+        try {
+          final stats = OpticalFrameAnalyzer.analyzeCameraImage(image);
+          if (stats != null && mounted && !_disposed && !_finished) {
+            _opticalTracker.recordFrame(stats);
+            final bool isIr = _visualStage == _VisualStage.infrared;
+            String? assistHint;
+            if (isIr) {
+              if (stats.isBrightEnvironment) {
+                assistHint =
+                    'Room is bright — dim lights for clearer near-IR inspection.';
+              } else if (stats.hasIrCandidate) {
+                assistHint =
+                    'Localized bright/violet point detected in reticle — check closely.';
+              }
+            } else if (stats.hasConcentratedGlint) {
+              assistHint =
+                  'Concentrated specular reflection in reticle (${stats.hotspotCount} spot) — inspect object up close.';
+            }
+
+            setState(() => _latestFrameStats = stats);
+            _scanService.updateTelemetry(
+              opticalFrames: _opticalTracker.framesAnalyzed,
+              opticalPeakLuma: stats.roiPeakLuma,
+              opticalAmbientLuma: stats.meanLuma,
+              opticalHotspots: stats.hotspotCount,
+              opticalAssistHint: assistHint,
+            );
+          }
+        } catch (_) {
+          // Skip malformed camera frames silently without interrupting preview.
+        } finally {
+          _analyzingFrame = false;
+        }
+      });
+    } catch (_) {
+      // Some emulators or restricted devices do not support image streams alongside preview.
+    }
+  }
+
   Future<void> _recordVisualObservation(bool? spottedIndicator) async {
     if (_disposed || _finished) return;
 
@@ -357,6 +418,10 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
           _cameraController != null && _cameraController!.value.isInitialized,
       flashAvailable: _hasFlash,
       userSpottedIndicator: spottedIndicator,
+      measuredReadings: _opticalTracker.toReadingsMap(
+        isInfrared: isIr,
+        torchOn: _torchOn,
+      ),
       errorMessage: _cameraError,
     );
     _collectedResults.add(result);
@@ -377,6 +442,11 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
     _cameraController = null;
     if (controller != null) {
       try {
+        if (controller.value.isInitialized && controller.value.isStreamingImages) {
+          await controller.stopImageStream();
+        }
+      } catch (_) {}
+      try {
         if (controller.value.isInitialized && _torchOn) {
           await controller.setFlashMode(FlashMode.off);
         }
@@ -387,7 +457,7 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
     }
   }
 
-  void _completeWorkflow({bool timedOut = false}) {
+  void _completeWorkflow({bool timedOut = false, bool stoppedEarly = false}) {
     if (_disposed || _finished || !mounted) return;
     _finished = true;
 
@@ -396,6 +466,7 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
       checkResults: List.unmodifiable(_collectedResults),
       location: widget.locationLabel,
       timedOut: timedOut,
+      stoppedEarly: stoppedEarly,
     );
 
     Navigator.pushReplacement(
@@ -424,9 +495,31 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
           summary: 'Scan was stopped by the user before readings completed.',
         ),
       );
+    } else if (widget.method.type == ScanMethodType.multiSpectrum) {
+      final existingIds = _collectedResults.map((e) => e.checkId).toSet();
+      if (!existingIds.contains('camera_flashlight')) {
+        _collectedResults.add(
+          const CheckExecutionResult(
+            checkId: 'camera_flashlight',
+            title: 'Camera + Flashlight Check',
+            status: CheckExecutionStatus.skipped,
+            summary: 'Stopped before visual flashlight inspection.',
+          ),
+        );
+      }
+      if (!existingIds.contains('infrared')) {
+        _collectedResults.add(
+          const CheckExecutionResult(
+            checkId: 'infrared',
+            title: 'Infrared (IR) Check',
+            status: CheckExecutionStatus.skipped,
+            summary: 'Stopped before IR visual inspection.',
+          ),
+        );
+      }
     }
 
-    _completeWorkflow();
+    _completeWorkflow(stoppedEarly: true);
   }
 
   @override
@@ -758,6 +851,56 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
                     activePhase: activePhase,
                   ),
 
+                  if (telemetry.magneticHistoryUt.length >= 2) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppColors.outlineLight),
+                        boxShadow: [AppColors.softShadow],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                'Live Magnetometer Waveform',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.deepForestGreen,
+                                ),
+                              ),
+                              Text(
+                                'Peak ${telemetry.peakMagneticUt?.toStringAsFixed(1) ?? '-'} µT',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.naturalTeal,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            height: 44,
+                            width: double.infinity,
+                            child: CustomPaint(
+                              painter: _MagneticSparklinePainter(
+                                values: telemetry.magneticHistoryUt,
+                                baseline: telemetry.baselineMagneticUt,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
                   const SizedBox(height: 14),
 
                   // Unified Live Hardware Telemetry Card
@@ -1031,7 +1174,7 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
                               ),
                             ),
                           ),
-                          // Subtle optical alignment reticle
+                          // Subtle optical alignment reticle + real-time hotspot markers
                           Center(
                             child: Container(
                               width: 132,
@@ -1039,13 +1182,79 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: const Color(0xFF7BE0D6)
-                                      .withValues(alpha: 0.78),
-                                  width: 1.5,
+                                  color: (_latestFrameStats != null &&
+                                          (isIr
+                                              ? _latestFrameStats!.hasIrCandidate
+                                              : _latestFrameStats!
+                                                  .hasConcentratedGlint))
+                                      ? AppColors.softAmber
+                                      : const Color(0xFF7BE0D6)
+                                          .withValues(alpha: 0.78),
+                                  width: 1.8,
                                 ),
                               ),
                             ),
                           ),
+                          if (_latestFrameStats != null &&
+                              _latestFrameStats!.hotspots.isNotEmpty)
+                            LayoutBuilder(
+                              builder: (ctx, box) {
+                                return Stack(
+                                  children: _latestFrameStats!.hotspots
+                                      .take(4)
+                                      .map((spot) {
+                                    final left =
+                                        (spot.nx * box.maxWidth) - 10;
+                                    final top =
+                                        (spot.ny * box.maxHeight) - 10;
+                                    return Positioned(
+                                      left: left.clamp(4.0, box.maxWidth - 24),
+                                      top: top.clamp(4.0, box.maxHeight - 24),
+                                      child: Container(
+                                        width: 20,
+                                        height: 20,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: AppColors.softAmber,
+                                            width: 1.6,
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  }).toList(),
+                                );
+                              },
+                            ),
+                          if (_latestFrameStats != null)
+                            Positioned(
+                              bottom: 10,
+                              left: 10,
+                              right: 10,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.62),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  _scanService
+                                          .currentTelemetry.opticalAssistHint ??
+                                      'Peak ${_latestFrameStats!.roiPeakLuma}/255 · Ambient ${_latestFrameStats!.meanLuma.toStringAsFixed(0)} · Spots ${_latestFrameStats!.hotspotCount}',
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white,
+                                  ),
+                                  textAlign: TextAlign.center,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
                           // Torch / High-Contrast Glint Aid / Camera switch controls
                           Positioned(
                             top: 10,
@@ -1564,6 +1773,60 @@ class _SignalBarsIndicator extends StatelessWidget {
         );
       },
     );
+  }
+}
+
+class _MagneticSparklinePainter extends CustomPainter {
+  final List<double> values;
+  final double? baseline;
+
+  _MagneticSparklinePainter({required this.values, this.baseline});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (values.length < 2) return;
+
+    double minV = values.reduce(math.min);
+    double maxV = values.reduce(math.max);
+    if (baseline != null) {
+      minV = math.min(minV, baseline! - 5);
+      maxV = math.max(maxV, baseline! + 5);
+    }
+    final range = math.max(maxV - minV, 8.0);
+
+    if (baseline != null) {
+      final baseY = size.height - (((baseline! - minV) / range) * size.height);
+      final basePaint = Paint()
+        ..color = AppColors.outlineLight
+        ..strokeWidth = 1.0;
+      canvas.drawLine(Offset(0, baseY), Offset(size.width, baseY), basePaint);
+    }
+
+    final path = Path();
+    for (int i = 0; i < values.length; i++) {
+      final x = (i / (values.length - 1)) * size.width;
+      final norm = ((values[i] - minV) / range).clamp(0.0, 1.0);
+      final y = size.height - (norm * (size.height - 6)) - 3;
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+
+    final linePaint = Paint()
+      ..color = AppColors.naturalTeal
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    canvas.drawPath(path, linePaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _MagneticSparklinePainter oldDelegate) {
+    return oldDelegate.values != values || oldDelegate.baseline != baseline;
   }
 }
 

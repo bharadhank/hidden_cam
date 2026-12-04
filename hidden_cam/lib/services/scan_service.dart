@@ -240,7 +240,7 @@ class ScanService extends ChangeNotifier {
     final mergedReadings = <String, String>{
       'flashAvailable': flashAvailable ? 'Yes' : 'No',
       'band': isInfrared ? 'Near-IR Visual' : 'Optical Reflection',
-      if (measuredReadings != null) ...measuredReadings,
+      ...?measuredReadings,
     };
 
     if (userSpottedIndicator == null) {
