@@ -20,21 +20,33 @@ subprojects {
 }
 
 subprojects {
-    val intermediatesDir = project.layout.buildDirectory.dir("intermediates/assets")
+    val buildDirProvider = project.layout.buildDirectory
     tasks.configureEach {
-        if (name.startsWith("cleanMerge") || name.endsWith("Assets")) {
-            val assetsDirProvider = intermediatesDir
+        if (name.startsWith("clean") ||
+            name.contains("Merge") ||
+            name.startsWith("merge") ||
+            name.startsWith("strip") ||
+            name.startsWith("package") ||
+            name.endsWith("Assets") ||
+            name.endsWith("NativeLibs")
+        ) {
+            val subBuildDir = buildDirProvider
             doFirst {
-                val assetsDir = assetsDirProvider.get().asFile
-                if (assetsDir.exists()) {
-                    assetsDir.walkTopDown().forEach { entry ->
-                        try {
-                            java.nio.file.Files.setAttribute(
-                                entry.toPath(),
-                                "dos:readonly",
-                                false,
-                            )
-                        } catch (_: Exception) {
+                val rootOut = subBuildDir.get().asFile
+                listOf(
+                    java.io.File(rootOut, "intermediates"),
+                    java.io.File(rootOut, "outputs"),
+                ).forEach { dir ->
+                    if (dir.exists()) {
+                        dir.walkTopDown().forEach { entry ->
+                            try {
+                                java.nio.file.Files.setAttribute(
+                                    entry.toPath(),
+                                    "dos:readonly",
+                                    false,
+                                )
+                            } catch (_: Exception) {
+                            }
                         }
                     }
                 }
