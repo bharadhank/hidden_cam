@@ -47,6 +47,9 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
   bool _cameraPermanentlyDenied = false;
   bool _cameraInitializing = false;
   String? _cameraError;
+  double _minZoom = 1.0;
+  double _maxZoom = 1.0;
+  double _currentZoom = 1.0;
 
   @override
   void initState() {
@@ -266,11 +269,21 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
         }
       }
 
+      double minZ = 1.0;
+      double maxZ = 1.0;
+      try {
+        minZ = await controller.getMinZoomLevel();
+        maxZ = (await controller.getMaxZoomLevel()).clamp(minZ, 4.0);
+      } catch (_) {}
+
       setState(() {
         _cameraController = controller;
         _selectedCameraIndex = index;
         _hasFlash = flashReady;
         _torchOn = false;
+        _minZoom = minZ;
+        _maxZoom = maxZ;
+        _currentZoom = minZ;
         _cameraInitializing = false;
         _cameraError = null;
       });
@@ -636,14 +649,22 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
                                 height: 38,
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
+                                  color: const Color(0xFF5EC9BE)
+                                      .withValues(alpha: 0.16),
                                   border: Border.all(
                                     color: const Color(0xFF7BE0D6),
                                     width: 1.5,
                                   ),
                                 ),
-                                child: const CircleAvatar(
-                                  backgroundImage:
-                                      AssetImage('assets/images/screen_7.jpg'),
+                                child: Icon(
+                                  _visualStage == _VisualStage.infrared
+                                      ? Icons.visibility_outlined
+                                      : (_visualStage ==
+                                              _VisualStage.cameraFlashlight
+                                          ? Icons.flashlight_on_outlined
+                                          : Icons.sensors_rounded),
+                                  size: 19,
+                                  color: const Color(0xFF9DF2E9),
                                 ),
                               ),
                               const SizedBox(width: 11),
@@ -936,7 +957,17 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
                     ? Stack(
                         fit: StackFit.expand,
                         children: [
-                          CameraPreview(controller),
+                          FittedBox(
+                            fit: BoxFit.cover,
+                            clipBehavior: Clip.hardEdge,
+                            child: SizedBox(
+                              width:
+                                  controller.value.previewSize?.height ?? 300,
+                              height:
+                                  controller.value.previewSize?.width ?? 400,
+                              child: CameraPreview(controller),
+                            ),
+                          ),
                           // Subtle optical alignment reticle
                           Center(
                             child: Container(
@@ -1029,6 +1060,50 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
           ),
         ),
         const SizedBox(height: 12),
+        if (hasPreview && _maxZoom > _minZoom + 0.1) ...[
+          Row(
+            children: [
+              const Icon(
+                Icons.zoom_in_rounded,
+                size: 16,
+                color: Color(0xFF9DF2E9),
+              ),
+              Expanded(
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 2.5,
+                    thumbShape: const RoundSliderThumbShape(
+                      enabledThumbRadius: 7,
+                    ),
+                    activeTrackColor: const Color(0xFF5EC9BE),
+                    inactiveTrackColor: Colors.white.withValues(alpha: 0.2),
+                    thumbColor: const Color(0xFF9DF2E9),
+                  ),
+                  child: Slider(
+                    value: _currentZoom.clamp(_minZoom, _maxZoom),
+                    min: _minZoom,
+                    max: _maxZoom,
+                    onChanged: (val) async {
+                      setState(() => _currentZoom = val);
+                      try {
+                        await controller.setZoomLevel(val);
+                      } catch (_) {}
+                    },
+                  ),
+                ),
+              ),
+              Text(
+                '${_currentZoom.toStringAsFixed(1)}x',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF9DF2E9),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+        ],
         if (hasPreview) ...[
           Row(
             children: [

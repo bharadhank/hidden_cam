@@ -4,7 +4,6 @@ import '../core/theme/app_colors.dart';
 import '../services/storage_service.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/rounded_card.dart';
-import '../guide/guide.dart';
 import 'report_screen.dart';
 
 class SafetyStepsScreen extends StatefulWidget {
@@ -16,22 +15,6 @@ class SafetyStepsScreen extends StatefulWidget {
 
 class _SafetyStepsScreenState extends State<SafetyStepsScreen> {
   final Set<int> _completedSteps = {};
-  late FemaleGuideAnimationController _guideController;
-
-  @override
-  void initState() {
-    super.initState();
-    _guideController = FemaleGuideAnimationController(
-      initialState: GuideAnimationState.explaining,
-      initialSpeechText: 'Stay calm. Follow these gentle recommendations at your own pace.',
-    );
-  }
-
-  @override
-  void dispose() {
-    _guideController.dispose();
-    super.dispose();
-  }
 
   final List<Map<String, String>> _steps = [
     {
@@ -92,31 +75,35 @@ class _SafetyStepsScreenState extends State<SafetyStepsScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                 child: Column(
                   children: [
-                    // Context Banner with Aria Explaining Gesture
+                    // Calm Guidance Banner (no repeated character image)
                     RoundedCard(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 14,
+                      ),
                       backgroundColor: AppColors.surfaceContainer,
                       child: Row(
                         children: [
-                          Expanded(
-                            flex: 3,
-                            child: SizedBox(
-                              height: 110,
-                              child: FemaleGuide3DWidget(
-                                controller: _guideController,
-                                height: 110,
-                                showSpeechBubble: false,
-                              ),
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: const BoxDecoration(
+                              color: Colors.white,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.health_and_safety_rounded,
+                              size: 22,
+                              color: AppColors.naturalTeal,
                             ),
                           ),
                           const SizedBox(width: 12),
                           const Expanded(
-                            flex: 5,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Aria\'s Calm Advice',
+                                  'Calm Verification Steps',
                                   style: TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.w700,

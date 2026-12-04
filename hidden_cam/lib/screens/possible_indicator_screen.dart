@@ -69,43 +69,46 @@ class PossibleIndicatorScreen extends StatelessWidget {
 
               const SizedBox(height: 14),
 
-              // Aria Attentive Non-Alarming Reaction Card
+              // Calm Guidance Card (no repeated character image)
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 decoration: BoxDecoration(
                   color: AppColors.surfaceContainerLow,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.softAmber.withValues(alpha: 0.5)),
+                  border: Border.all(
+                      color: AppColors.softAmber.withValues(alpha: 0.5)),
                 ),
                 child: Row(
                   children: [
-                    const GuideFallbackWidget(
-                      state: GuideAnimationState.pointing,
-                      isCircle: true,
-                      height: 42,
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: const BoxDecoration(
+                        color: AppColors.amberLight,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.lightbulb_outline_rounded,
+                        color: AppColors.softAmber,
+                        size: 20,
+                      ),
                     ),
                     const SizedBox(width: 12),
-                    Expanded(
+                    const Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Row(
-                            children: [
-                              Text(
-                                'Aria\'s Guidance',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.deepForestGreen,
-                                ),
-                              ),
-                              SizedBox(width: 6),
-                              Icon(Icons.info_outline_rounded, size: 14, color: AppColors.softAmber),
-                            ],
-                          ),
-                          const SizedBox(height: 2),
                           Text(
-                            'Possible indicator. A closer look may be needed. Stay calm—smart speakers or TV remotes often trigger this check.',
+                            'Closer Inspection Suggested',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.deepForestGreen,
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Possible indicator. A closer look may be needed. Stay calm—smart speakers, magnets, or TV remotes often trigger this check.',
                             style: TextStyle(
                               fontSize: 11,
                               color: AppColors.textSecondary,

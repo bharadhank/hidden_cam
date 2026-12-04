@@ -87,41 +87,44 @@ class NormalResultScreen extends StatelessWidget {
 
               const SizedBox(height: 14),
 
-              // Aria Reassurance Companion Card
+              // Reassurance Summary Card (no repeated character image)
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 decoration: BoxDecoration(
                   color: AppColors.surfaceContainerLow,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.softSageGreen.withValues(alpha: 0.5)),
+                  border: Border.all(
+                      color: AppColors.softSageGreen.withValues(alpha: 0.5)),
                 ),
                 child: Row(
                   children: [
-                    const GuideFallbackWidget(
-                      state: GuideAnimationState.reassuring,
-                      isCircle: true,
-                      height: 42,
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: const BoxDecoration(
+                        color: AppColors.surfaceContainer,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.verified_user_rounded,
+                        color: AppColors.naturalTeal,
+                        size: 20,
+                      ),
                     ),
                     const SizedBox(width: 12),
-                    Expanded(
+                    const Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Row(
-                            children: [
-                              Text(
-                                'Aria Reassures',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.deepForestGreen,
-                                ),
-                              ),
-                              SizedBox(width: 6),
-                              Icon(Icons.check_circle_rounded, size: 14, color: AppColors.naturalTeal),
-                            ],
+                          Text(
+                            'Check Summary',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.deepForestGreen,
+                            ),
                           ),
-                          const SizedBox(height: 2),
+                          SizedBox(height: 2),
                           Text(
                             'Remember: This result is an indicator, not proof. Always stay mindful of your surroundings.',
                             style: TextStyle(

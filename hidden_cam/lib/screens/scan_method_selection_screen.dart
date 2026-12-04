@@ -4,7 +4,6 @@ import '../models/scan_method.dart';
 import '../services/scan_service.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/rounded_card.dart';
-import '../guide/guide.dart';
 import 'active_scanning_screen.dart';
 
 class ScanMethodSelectionScreen extends StatefulWidget {
@@ -17,23 +16,6 @@ class ScanMethodSelectionScreen extends StatefulWidget {
 
 class _ScanMethodSelectionScreenState extends State<ScanMethodSelectionScreen> {
   ScanMethod _selectedMethod = ScanMethod.availableMethods.first;
-  late FemaleGuideAnimationController _ariaController;
-
-  @override
-  void initState() {
-    super.initState();
-    _ariaController = FemaleGuideAnimationController(
-      initialState: GuideAnimationState.explaining,
-      initialSpeechText:
-          'Aria Tip: Select an individual check or run all supported checks together.',
-    );
-  }
-
-  @override
-  void dispose() {
-    _ariaController.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {

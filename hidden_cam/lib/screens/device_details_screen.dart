@@ -83,43 +83,45 @@ class DeviceDetailsScreen extends StatelessWidget {
 
               const SizedBox(height: 12),
 
-              // Aria Pointing Guidance Card
+              // Guidance Card (no repeated character image)
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 decoration: BoxDecoration(
                   color: AppColors.surfaceContainerLow,
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: AppColors.outlineLight),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
-                    GuideFallbackWidget(
-                      state: GuideAnimationState.pointing,
-                      isCircle: true,
+                    Container(
+                      width: 38,
                       height: 38,
+                      decoration: const BoxDecoration(
+                        color: AppColors.surfaceContainer,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.radar_rounded,
+                        color: AppColors.naturalTeal,
+                        size: 20,
+                      ),
                     ),
-                    SizedBox(width: 12),
-                    Expanded(
+                    const SizedBox(width: 12),
+                    const Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              Text(
-                                'Aria Points Out',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.deepForestGreen,
-                                ),
-                              ),
-                              SizedBox(width: 6),
-                              Icon(Icons.touch_app_rounded, size: 14, color: AppColors.naturalTeal),
-                            ],
+                          Text(
+                            'Inspection Guidance',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.deepForestGreen,
+                            ),
                           ),
                           SizedBox(height: 2),
                           Text(
-                            'Examine the frequency and signal strength below. Check physical items in the ~1.8m zone.',
+                            'Review the recorded readings below and visually inspect nearby objects calmly.',
                             style: TextStyle(
                               fontSize: 11,
                               color: AppColors.textSecondary,
