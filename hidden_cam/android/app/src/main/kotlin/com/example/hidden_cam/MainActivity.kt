@@ -30,9 +30,11 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -207,10 +209,56 @@ class MainActivity : FlutterActivity() {
 
         val discoveredDevices = ConcurrentHashMap<String, Map<String, Any?>>()
 
-        // 1. Bounded mDNS (NSD) discovery with service resolution for real host IP & port
+        // 1. Bounded mDNS (NSD) discovery with serialized resolution (Android only allows one resolveService at a time)
         val nsdManager = applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
         val serviceTypes = listOf("_http._tcp.", "_rtsp._tcp.", "_googlecast._tcp.", "_ipp._tcp.")
         val activeListeners = Collections.synchronizedList(mutableListOf<NsdManager.DiscoveryListener>())
+        val resolveQueue = ConcurrentLinkedQueue<Pair<String, NsdServiceInfo>>()
+        val isResolving = AtomicBoolean(false)
+
+        fun processNextResolve() {
+            if (nsdManager == null) return
+            if (!isResolving.compareAndSet(false, true)) return
+            val next = resolveQueue.poll()
+            if (next == null) {
+                isResolving.set(false)
+                return
+            }
+            val (key, info) = next
+            val isStreaming = info.serviceType.contains("rtsp", ignoreCase = true)
+            @Suppress("DEPRECATION")
+            try {
+                nsdManager.resolveService(
+                    info,
+                    object : NsdManager.ResolveListener {
+                        override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                            isResolving.set(false)
+                            processNextResolve()
+                        }
+
+                        override fun onServiceResolved(resolved: NsdServiceInfo) {
+                            @Suppress("DEPRECATION")
+                            val resolvedHost = resolved.host?.hostAddress
+                            val port = resolved.port
+                            if (!resolvedHost.isNullOrBlank()) {
+                                discoveredDevices[key] = mapOf(
+                                    "name" to resolved.serviceName,
+                                    "address" to if (port > 0) "$resolvedHost:$port" else resolvedHost,
+                                    "type" to resolved.serviceType,
+                                    "category" to if (isStreaming) "Streaming service (RTSP)" else "Local network service",
+                                    "isStreamingService" to isStreaming,
+                                )
+                            }
+                            isResolving.set(false)
+                            processNextResolve()
+                        }
+                    },
+                )
+            } catch (_: Exception) {
+                isResolving.set(false)
+                processNextResolve()
+            }
+        }
 
         if (nsdManager != null) {
             for (serviceType in serviceTypes) {
@@ -229,31 +277,8 @@ class MainActivity : FlutterActivity() {
                                 "isStreamingService" to isStreaming,
                             ),
                         )
-
-                        @Suppress("DEPRECATION")
-                        try {
-                            nsdManager.resolveService(
-                                service,
-                                object : NsdManager.ResolveListener {
-                                    override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
-                                    override fun onServiceResolved(resolved: NsdServiceInfo) {
-                                        @Suppress("DEPRECATION")
-                                        val resolvedHost = resolved.host?.hostAddress
-                                        val port = resolved.port
-                                        if (!resolvedHost.isNullOrBlank()) {
-                                            discoveredDevices[key] = mapOf(
-                                                "name" to resolved.serviceName,
-                                                "address" to if (port > 0) "$resolvedHost:$port" else resolvedHost,
-                                                "type" to resolved.serviceType,
-                                                "category" to if (isStreaming) "Streaming service (RTSP)" else "Local network service",
-                                                "isStreamingService" to isStreaming,
-                                            )
-                                        }
-                                    }
-                                },
-                            )
-                        } catch (_: Exception) {
-                        }
+                        resolveQueue.add(key to service)
+                        processNextResolve()
                     }
                     override fun onServiceLost(service: NsdServiceInfo) {}
                     override fun onDiscoveryStopped(serviceType: String) {}
@@ -269,7 +294,7 @@ class MainActivity : FlutterActivity() {
         }
 
         // 2. Bounded parallel /24 subnet reachability + RTSP/HTTP port check (.1..254)
-        val probePool = Executors.newFixedThreadPool(32)
+        val probePool = Executors.newFixedThreadPool(64)
         if (localIp != null) {
             val parts = localIp.split(".")
             if (parts.size == 4) {
@@ -282,10 +307,10 @@ class MainActivity : FlutterActivity() {
                 for (ip in targets) {
                     probePool.execute {
                         try {
-                            val reachable = InetAddress.getByName(ip).isReachable(120)
-                            val hasRtsp = isPortOpen(ip, 554, 100) || isPortOpen(ip, 8554, 100)
+                            val reachable = InetAddress.getByName(ip).isReachable(90)
+                            val hasRtsp = isPortOpen(ip, 554, 80) || isPortOpen(ip, 8554, 80)
                             val hasWeb = if (!reachable && !hasRtsp) {
-                                isPortOpen(ip, 80, 90) || isPortOpen(ip, 8080, 90)
+                                isPortOpen(ip, 80, 75) || isPortOpen(ip, 8080, 75)
                             } else {
                                 false
                             }
@@ -318,10 +343,10 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
-                latch.await(3200, TimeUnit.MILLISECONDS)
+                latch.await(2600, TimeUnit.MILLISECONDS)
             }
         } else {
-            Thread.sleep(2200)
+            Thread.sleep(1800)
         }
         probePool.shutdownNow()
 
