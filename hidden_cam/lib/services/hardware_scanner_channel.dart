@@ -57,7 +57,7 @@ class HardwareScannerChannel {
     try {
       final result = await _channel
           .invokeMapMethod<String, dynamic>('scanLocalNetwork')
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 13));
       return result ??
           {
             'status': 'failed',
@@ -90,7 +90,7 @@ class HardwareScannerChannel {
     try {
       final result = await _channel
           .invokeMapMethod<String, dynamic>('scanBluetoothDevices')
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 10));
       return result ??
           {
             'status': 'failed',

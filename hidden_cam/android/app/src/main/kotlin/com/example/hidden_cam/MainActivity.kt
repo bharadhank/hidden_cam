@@ -357,7 +357,7 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
-            latch.await(2600, TimeUnit.MILLISECONDS)
+            latch.await(5500, TimeUnit.MILLISECONDS)
         } else {
             Thread.sleep(1600)
         }
@@ -393,6 +393,7 @@ class MainActivity : FlutterActivity() {
             "frequencyMhz" to frequencyMhz,
             "bandLabel" to bandLabel,
             "deviceCount" to sortedDevices.size,
+            "message" to if (sortedDevices.isEmpty()) "Wi-Fi connected, but no LAN hosts/services responded to the current probes. Client isolation, firewall rules, or sleeping devices can cause this." else "Local network discovery completed.",
             "devices" to sortedDevices,
         )
     }
@@ -473,6 +474,7 @@ class MainActivity : FlutterActivity() {
             true
         }
 
+        val scanFailureCode = java.util.concurrent.atomic.AtomicInteger(-1)
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val device = result.device ?: return
@@ -499,7 +501,9 @@ class MainActivity : FlutterActivity() {
                 )
             }
 
-            override fun onScanFailed(errorCode: Int) {}
+            override fun onScanFailed(errorCode: Int) {
+                scanFailureCode.set(errorCode)
+            }
         }
 
         try {
@@ -535,12 +539,13 @@ class MainActivity : FlutterActivity() {
             }
             methodResult.success(
                 mapOf(
-                    "status" to "ok",
+                    "status" to if (scanFailureCode.get() >= 0) "scan_failed" else "ok",
+                    "message" to if (scanFailureCode.get() >= 0) "BLE scan failed with Android error code ${scanFailureCode.get()}." else if (sortedBle.isEmpty()) "BLE scan completed; no advertising devices were observed during this scan." else "BLE scan completed.",
                     "deviceCount" to sortedBle.size,
                     "devices" to sortedBle,
                 ),
             )
-        }, 3500L)
+        }, 6000L)
     }
 
     override fun onDestroy() {

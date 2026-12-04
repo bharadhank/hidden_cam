@@ -715,6 +715,29 @@ class ScanService extends ChangeNotifier {
       );
     }
 
+    // A technically completed scan with zero observations is NOT evidence that
+    // the room/network is clear. Keep this check incomplete so the final result
+    // becomes Unable to Confirm rather than a reassuring Normal result.
+    if (wifiSucceeded && btSucceeded && allDevices.isEmpty) {
+      return CheckExecutionResult(
+        checkId: 'wifi_bluetooth',
+        title: title,
+        status: CheckExecutionStatus.unavailable,
+        summary: 'No LAN hosts/services or BLE advertisements were observed. '
+            'This does not rule out hidden cameras; client isolation, firewalls, '
+            'non-advertising devices, and devices on another network can produce zero results. '
+            'Wi-Fi: ${wifiRes['message'] ?? 'scan completed'} '
+            'Bluetooth: ${btRes['message'] ?? 'scan completed'}',
+        limitationNote: limitation,
+        readings: <String, String>{
+          'wifiStatus': wifiStatus,
+          'localIp': (wifiRes['localIp'] ?? 'Unavailable').toString(),
+          'bleStatus': btStatus,
+          'bleCount': '$bleFoundCount',
+        },
+      );
+    }
+
     final streamingServices =
         allDevices.where((d) => d.isStreamingService).toList();
 
