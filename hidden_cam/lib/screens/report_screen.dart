@@ -146,8 +146,8 @@ class _ReportScreenState extends State<ReportScreen> {
                 child: ListView.separated(
                   shrinkWrap: true,
                   itemCount: history.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (_, idx) {
+                  separatorBuilder: (ctx, idx) => const SizedBox(height: 8),
+                  itemBuilder: (ctx, idx) {
                     final item = history[idx];
                     final isCurrent = _linkedScan?.id == item.id;
                     return RoundedCard(

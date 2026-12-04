@@ -1562,8 +1562,7 @@ class _SignalBarsIndicator extends StatelessWidget {
             );
           }),
         );
-        },
-      ),
+      },
     );
   }
 }
