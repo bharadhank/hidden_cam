@@ -19,10 +19,27 @@ subprojects {
     project.evaluationDependsOn(":app")
 }
 
+fun clearDosReadOnly(dir: java.io.File) {
+    if (!dir.exists()) return
+    dir.walkTopDown().forEach { entry ->
+        try {
+            java.nio.file.Files.setAttribute(entry.toPath(), "dos:readonly", false)
+        } catch (_: Exception) {
+        }
+    }
+}
+
+gradle.taskGraph.whenReady {
+    val rootBuild = newBuildDir.asFile
+    clearDosReadOnly(java.io.File(rootBuild, "app/intermediates"))
+    clearDosReadOnly(java.io.File(rootBuild, "app/outputs"))
+}
+
 subprojects {
     val buildDirProvider = project.layout.buildDirectory
     tasks.configureEach {
-        if (name.startsWith("clean") ||
+        if (name == "preBuild" ||
+            name.startsWith("clean") ||
             name.contains("Merge") ||
             name.startsWith("merge") ||
             name.startsWith("strip") ||
@@ -33,23 +50,8 @@ subprojects {
             val subBuildDir = buildDirProvider
             doFirst {
                 val rootOut = subBuildDir.get().asFile
-                listOf(
-                    java.io.File(rootOut, "intermediates"),
-                    java.io.File(rootOut, "outputs"),
-                ).forEach { dir ->
-                    if (dir.exists()) {
-                        dir.walkTopDown().forEach { entry ->
-                            try {
-                                java.nio.file.Files.setAttribute(
-                                    entry.toPath(),
-                                    "dos:readonly",
-                                    false,
-                                )
-                            } catch (_: Exception) {
-                            }
-                        }
-                    }
-                }
+                clearDosReadOnly(java.io.File(rootOut, "intermediates"))
+                clearDosReadOnly(java.io.File(rootOut, "outputs"))
             }
         }
     }
