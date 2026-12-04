@@ -8,6 +8,21 @@ pluginManagement {
             flutterSdkPath
         }
 
+    // Clear Windows ReadOnly attributes on SDK included-build & project build dirs before :gradle tasks run
+    listOf(
+        java.io.File("$flutterSdkPath/packages/flutter_tools/gradle/build"),
+        file("../build"),
+    ).forEach { root ->
+        if (root.exists()) {
+            root.walkTopDown().forEach { entry ->
+                try {
+                    java.nio.file.Files.setAttribute(entry.toPath(), "dos:readonly", false)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
     includeBuild("$flutterSdkPath/packages/flutter_tools/gradle")
 
     repositories {
