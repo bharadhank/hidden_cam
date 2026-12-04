@@ -21,7 +21,7 @@ class _ReportScreenState extends State<ReportScreen> {
   ReportNoticeType _selectedType = ReportNoticeType.suspiciousDevice;
   final TextEditingController _locationController = TextEditingController();
   final TextEditingController _notesController = TextEditingController();
-  bool _hasPhotoAttached = false;
+  ScanResultModel? _linkedScan;
   bool _consentGiven = true;
   bool _isSaving = false;
   final int _maxChars = 280;
@@ -30,9 +30,9 @@ class _ReportScreenState extends State<ReportScreen> {
   void initState() {
     super.initState();
     if (widget.prefillResult != null) {
+      _linkedScan = widget.prefillResult;
       _locationController.text = widget.prefillResult!.location;
       _notesController.text = widget.prefillResult!.detailsNotes ?? '';
-      _hasPhotoAttached = true;
     }
   }
 
@@ -69,17 +69,24 @@ class _ReportScreenState extends State<ReportScreen> {
 
     setState(() => _isSaving = true);
 
+    final String linkedSummary = _linkedScan == null
+        ? notes
+        : '${notes.isEmpty ? '' : '$notes\n'}[Linked Scan ${_linkedScan!.id} · ${_linkedScan!.methodTitle} · ${_linkedScan!.location}]';
+
     final newReport = ReportIssueModel(
       id: 'REP-${(DateTime.now().millisecondsSinceEpoch % 10000) + 1000}',
       noticeType: _selectedType,
       location: location.isEmpty ? 'Unspecified location' : location,
-      notes: notes,
-      hasPhotoAttached: _hasPhotoAttached,
+      notes: linkedSummary,
+      hasPhotoAttached: _linkedScan != null,
       timestamp: DateTime.now(),
       consentGiven: _consentGiven,
     );
 
     await StorageService().saveReport(newReport);
+    if (StorageService().isAudioCuesEnabled) {
+      await SystemSound.play(SystemSoundType.click);
+    }
     if (StorageService().isHapticEnabled) {
       await HapticFeedback.mediumImpact();
     }
@@ -89,6 +96,122 @@ class _ReportScreenState extends State<ReportScreen> {
       context,
       MaterialPageRoute(
         builder: (_) => ReportConfirmationScreen(report: newReport),
+      ),
+    );
+  }
+
+  void _pickScanRecordSheet() {
+    final history = StorageService().getScanHistory();
+    if (history.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No saved scans yet. Run a scan first to link it here.'),
+        ),
+      );
+      return;
+    }
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Link Saved Scan Record',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.deepForestGreen,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 300),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: history.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (_, idx) {
+                    final item = history[idx];
+                    final isCurrent = _linkedScan?.id == item.id;
+                    return RoundedCard(
+                      padding: const EdgeInsets.all(12),
+                      border: isCurrent
+                          ? Border.all(color: AppColors.naturalTeal, width: 1.5)
+                          : null,
+                      onTap: () {
+                        setState(() {
+                          _linkedScan = item;
+                          if (_locationController.text.trim().isEmpty) {
+                            _locationController.text = item.location;
+                          }
+                        });
+                        Navigator.pop(ctx);
+                      },
+                      child: Row(
+                        children: [
+                          Icon(
+                            item.isFlagged
+                                ? Icons.warning_amber_rounded
+                                : Icons.radar_rounded,
+                            color: item.isFlagged
+                                ? AppColors.softAmber
+                                : AppColors.naturalTeal,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${item.id} · ${item.methodTitle}',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.deepForestGreen,
+                                  ),
+                                ),
+                                Text(
+                                  item.location,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (isCurrent)
+                            const Icon(
+                              Icons.check_circle_rounded,
+                              color: AppColors.naturalTeal,
+                              size: 18,
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -391,64 +514,75 @@ class _ReportScreenState extends State<ReportScreen> {
 
               const SizedBox(height: 16),
 
-              // Section 4: Attach Visual Snapshot Card
+              // Section 4: Link Saved Scan Context Card
               RoundedCard(
                 padding: const EdgeInsets.all(14),
+                onTap: _pickScanRecordSheet,
                 child: Row(
                   children: [
                     Container(
-                      width: 50,
-                      height: 50,
+                      width: 44,
+                      height: 44,
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        color: AppColors.surfaceContainer,
+                        shape: BoxShape.circle,
+                        color: _linkedScan != null
+                            ? AppColors.surfaceContainer
+                            : AppColors.surfaceContainerLow,
                       ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: Image.asset(
-                          'assets/images/safelens_report_issue.jpg',
-                          fit: BoxFit.cover,
-                          errorBuilder: (ctx, err, stack) => const Icon(
-                            Icons.photo_camera_rounded,
-                            color: AppColors.naturalTeal,
-                          ),
-                        ),
+                      child: Icon(
+                        _linkedScan != null
+                            ? Icons.link_rounded
+                            : Icons.radar_rounded,
+                        color: AppColors.naturalTeal,
+                        size: 20,
                       ),
                     ),
                     const SizedBox(width: 12),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Link recent scan context',
-                            style: TextStyle(
+                            _linkedScan != null
+                                ? 'Linked: ${_linkedScan!.id} (${_linkedScan!.methodTitle})'
+                                : 'Link saved scan record',
+                            style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                               color: AppColors.deepForestGreen,
                             ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                           Text(
-                            'Reference recent local scan readings in this record',
-                            style: TextStyle(
+                            _linkedScan != null
+                                ? 'Area: ${_linkedScan!.location} · Tap to change'
+                                : 'Attach telemetry reference from a recent local scan',
+                            style: const TextStyle(
                               fontSize: 11,
                               color: AppColors.textSecondary,
                             ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ],
                       ),
                     ),
-                    IconButton(
-                      icon: Icon(
-                        _hasPhotoAttached
-                            ? Icons.check_circle_rounded
-                            : Icons.add_a_photo_outlined,
+                    if (_linkedScan != null)
+                      IconButton(
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          size: 18,
+                          color: AppColors.textTertiary,
+                        ),
+                        tooltip: 'Unlink scan',
+                        onPressed: () => setState(() => _linkedScan = null),
+                      )
+                    else
+                      const Icon(
+                        Icons.chevron_right_rounded,
                         color: AppColors.naturalTeal,
                       ),
-                      onPressed: () {
-                        setState(() => _hasPhotoAttached = !_hasPhotoAttached);
-                      },
-                    ),
                   ],
                 ),
               ),

@@ -1,6 +1,9 @@
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
 import '../models/scan_method.dart';
+import '../services/hardware_scanner_channel.dart';
 import '../services/scan_service.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/rounded_card.dart';
@@ -16,6 +19,84 @@ class ScanMethodSelectionScreen extends StatefulWidget {
 
 class _ScanMethodSelectionScreenState extends State<ScanMethodSelectionScreen> {
   ScanMethod _selectedMethod = ScanMethod.availableMethods.first;
+  final TextEditingController _locationController = TextEditingController();
+  String _selectedPreset = 'Inspected Space';
+  bool? _hasCamera;
+  bool? _hasFlash;
+  bool? _hasMagnetometer;
+
+  static const List<String> _spacePresets = [
+    'Inspected Space',
+    'Hotel Room',
+    'Bathroom',
+    'Dressing Area',
+    'Living Room',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _probeCapabilities();
+  }
+
+  @override
+  void dispose() {
+    _locationController.dispose();
+    super.dispose();
+  }
+
+  bool get _isFlutterTest =>
+      !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+
+  Future<void> _probeCapabilities() async {
+    if (_isFlutterTest || !HardwareScannerChannel.isAndroidPlatform) return;
+    try {
+      final cam = await HardwareScannerChannel.getCameraCapabilities();
+      final sensor = await HardwareScannerChannel.getSensorCapabilities();
+      if (!mounted) return;
+      setState(() {
+        _hasCamera = cam['hasCamera'] == true;
+        _hasFlash = cam['hasFlash'] == true;
+        _hasMagnetometer = sensor['hasMagnetometer'] == true;
+      });
+    } catch (_) {}
+  }
+
+  String get _effectiveLocation {
+    final custom = _locationController.text.trim();
+    return custom.isNotEmpty ? custom : _selectedPreset;
+  }
+
+  Widget _buildCapabilityChip(IconData icon, String label, bool? ready) {
+    final Color bg = ready == null
+        ? AppColors.surfaceContainer
+        : (ready ? AppColors.surfaceContainer : AppColors.amberLight);
+    final Color fg = ready == null
+        ? AppColors.textSecondary
+        : (ready ? AppColors.naturalTeal : AppColors.softAmber);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(9999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: fg),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: fg,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -57,58 +138,183 @@ class _ScanMethodSelectionScreenState extends State<ScanMethodSelectionScreen> {
                     ),
                     const SizedBox(height: 18),
 
-                    // Hardware Check Readiness Banner (no repeated character image)
+                    // Hardware Check Readiness Banner
                     RoundedCard(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 14,
-                      ),
+                      padding: const EdgeInsets.all(16),
                       backgroundColor: AppColors.surfaceContainerLow,
-                      child: Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Container(
-                            width: 44,
-                            height: 44,
-                            decoration: const BoxDecoration(
-                              color: AppColors.surfaceContainer,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.sensors_rounded,
-                              size: 22,
-                              color: AppColors.naturalTeal,
+                          Row(
+                            children: [
+                              Container(
+                                width: 42,
+                                height: 42,
+                                decoration: const BoxDecoration(
+                                  color: AppColors.surfaceContainer,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.sensors_rounded,
+                                  size: 21,
+                                  color: AppColors.naturalTeal,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              const Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Hardware-Assisted Checks',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.deepForestGreen,
+                                      ),
+                                    ),
+                                    SizedBox(height: 2),
+                                    Text(
+                                      'Real phone sensors are used and unsupported hardware is reported transparently.',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: AppColors.textSecondary,
+                                        height: 1.35,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              _buildCapabilityChip(
+                                Icons.camera_alt_outlined,
+                                _hasCamera == false
+                                    ? 'No Camera'
+                                    : (_hasFlash == true
+                                        ? 'Camera + Flash'
+                                        : 'Camera'),
+                                _hasCamera,
+                              ),
+                              _buildCapabilityChip(
+                                Icons.explore_outlined,
+                                _hasMagnetometer == false
+                                    ? 'No Magnetometer'
+                                    : 'Magnetometer',
+                                _hasMagnetometer,
+                              ),
+                              _buildCapabilityChip(
+                                Icons.wifi_tethering_rounded,
+                                'Wi-Fi & BLE',
+                                null,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 14),
+
+                    // Space / Room Tag Selector
+                    RoundedCard(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(
+                                Icons.place_outlined,
+                                size: 16,
+                                color: AppColors.naturalTeal,
+                              ),
+                              SizedBox(width: 6),
+                              Text(
+                                'Space Being Checked',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.deepForestGreen,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: _spacePresets.map((preset) {
+                                final active =
+                                    _locationController.text.trim().isEmpty &&
+                                        _selectedPreset == preset;
+                                return Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: ChoiceChip(
+                                    label: Text(preset),
+                                    selected: active,
+                                    selectedColor: AppColors.naturalTeal,
+                                    backgroundColor:
+                                        AppColors.surfaceContainerLow,
+                                    labelStyle: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: active
+                                          ? Colors.white
+                                          : AppColors.deepForestGreen,
+                                    ),
+                                    side: BorderSide.none,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(9999),
+                                    ),
+                                    onSelected: (_) {
+                                      setState(() {
+                                        _selectedPreset = preset;
+                                        _locationController.clear();
+                                      });
+                                    },
+                                  ),
+                                );
+                              }).toList(),
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          const Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Hardware-Assisted Checks',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.deepForestGreen,
-                                  ),
-                                ),
-                                SizedBox(height: 3),
-                                Text(
-                                  'Each method uses real phone sensors (camera, magnetometer, Wi-Fi, BLE) and reports unsupported features honestly.',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: AppColors.textSecondary,
-                                    height: 1.35,
-                                  ),
-                                ),
-                              ],
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: _locationController,
+                            onChanged: (_) => setState(() {}),
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.deepForestGreen,
+                            ),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              hintText: 'Or type custom room name (optional)...',
+                              hintStyle: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textMuted,
+                              ),
+                              filled: true,
+                              fillColor: AppColors.surfaceContainerLow,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: BorderSide.none,
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ),
 
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 16),
                     ...ScanMethod.availableMethods.map((method) {
                       final isSelected = _selectedMethod.type == method.type;
 
@@ -320,6 +526,7 @@ class _ScanMethodSelectionScreenState extends State<ScanMethodSelectionScreen> {
                     MaterialPageRoute(
                       builder: (_) => ActiveScanningScreen(
                         method: _selectedMethod,
+                        locationLabel: _effectiveLocation,
                       ),
                     ),
                   );

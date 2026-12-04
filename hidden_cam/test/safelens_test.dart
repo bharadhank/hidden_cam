@@ -30,6 +30,7 @@ import 'package:hidden_cam/screens/report_confirmation_screen.dart';
 import 'package:hidden_cam/screens/scan_history_screen.dart';
 import 'package:hidden_cam/screens/settings_screen.dart';
 import 'package:hidden_cam/screens/unable_to_confirm_screen.dart';
+import 'package:hidden_cam/screens/result_screen.dart';
 import 'package:hidden_cam/screens/main_navigation_shell.dart';
 
 Widget _wrap(Widget child) {
@@ -243,6 +244,85 @@ void main() {
       await StorageService().clearScanHistory();
       expect(StorageService().getScanHistory(), isEmpty);
       expect(StorageService().buildAuditExportText(), contains('Scan Records: 0'));
+    });
+
+    test('Fresh install has empty scan history and respects autoSaveHistory and clearAllLocalData', () async {
+      SharedPreferences.setMockInitialValues({});
+      await StorageService().init(forceReload: true);
+      expect(StorageService().getScanHistory(), isEmpty);
+      expect(StorageService().autoSaveHistory, isTrue);
+
+      await StorageService().setAutoSaveHistory(false);
+      expect(StorageService().autoSaveHistory, isFalse);
+
+      final service = ScanService();
+      service.resetTelemetry();
+      service.finalizeAndSave(
+        method: ScanMethod.availableMethods[3],
+        location: 'Hotel Room',
+        checkResults: const [
+          CheckExecutionResult(
+            checkId: 'magnetic',
+            title: 'Magnetic Sensor Check',
+            status: CheckExecutionStatus.completedNormal,
+            summary: 'Clean baseline.',
+          ),
+        ],
+      );
+      expect(StorageService().getScanHistory(), isEmpty);
+
+      await StorageService().setAutoSaveHistory(true);
+      await StorageService().saveReport(
+        ReportIssueModel(
+          id: 'REP-99',
+          noticeType: ReportNoticeType.other,
+          location: 'Hallway',
+          notes: 'Test note',
+          hasPhotoAttached: false,
+          timestamp: DateTime(2026, 12, 4),
+          consentGiven: true,
+        ),
+      );
+      expect(StorageService().getSavedReports().length, 1);
+
+      await StorageService().clearAllLocalData();
+      expect(StorageService().getScanHistory(), isEmpty);
+      expect(StorageService().getSavedReports(), isEmpty);
+    });
+
+    test('ResultScreen.screenFor routes every ScanResultType accurately', () {
+      final normal = ScanResultModel(
+        id: 'N1',
+        timestamp: DateTime(2026, 12, 4),
+        type: ScanResultType.normal,
+        methodTitle: 'M1',
+        location: 'Room',
+      );
+      final flagged = ScanResultModel(
+        id: 'F1',
+        timestamp: DateTime(2026, 12, 4),
+        type: ScanResultType.possibleIndicator,
+        methodTitle: 'M2',
+        location: 'Room',
+      );
+      final inconclusive = ScanResultModel(
+        id: 'U1',
+        timestamp: DateTime(2026, 12, 4),
+        type: ScanResultType.unableToConfirm,
+        methodTitle: 'M3',
+        location: 'Room',
+      );
+
+      expect(ResultScreen.screenFor(normal), isA<NormalResultScreen>());
+      expect(ResultScreen.screenFor(flagged), isA<PossibleIndicatorScreen>());
+      expect(
+        ResultScreen.screenFor(flagged, openDeviceDetailsDirectly: true),
+        isA<DeviceDetailsScreen>(),
+      );
+      expect(
+        ResultScreen.screenFor(inconclusive),
+        isA<UnableToConfirmScreen>(),
+      );
     });
   });
 

@@ -95,41 +95,4 @@ class ScanResultModel {
 
   factory ScanResultModel.fromJson(String source) =>
       ScanResultModel.fromMap(json.decode(source));
-
-  static List<ScanResultModel> get initialSampleHistory => [
-        ScanResultModel(
-          id: 'SL-8042',
-          timestamp: DateTime.now().subtract(const Duration(minutes: 18)),
-          type: ScanResultType.normal,
-          methodTitle: 'Magnetic Sensor Check',
-          location: 'Sample Entry (Demo)',
-          detailsNotes:
-              'Example baseline entry: 44.2 µT baseline, Δ 2.1 µT variation.',
-          isDemo: true,
-        ),
-        ScanResultModel(
-          id: 'SL-8041',
-          timestamp: DateTime.now().subtract(const Duration(hours: 3, minutes: 20)),
-          type: ScanResultType.possibleIndicator,
-          methodTitle: 'Full Multi-Spectrum Check',
-          location: 'Sample Entry (Demo)',
-          deviceName: 'Sample flagged observation',
-          signalDbm: '-68 dBm',
-          frequencyBand: '2.4 GHz',
-          approximateArea: 'Immediate vicinity',
-          detailsNotes:
-              'Example indicator record from starter history.',
-          isDemo: true,
-        ),
-        ScanResultModel(
-          id: 'SL-8022',
-          timestamp: DateTime.now().subtract(const Duration(days: 2, hours: 4)),
-          type: ScanResultType.unableToConfirm,
-          methodTitle: 'Wi-Fi + Bluetooth Check',
-          location: 'Sample Entry (Demo)',
-          detailsNotes:
-              'Example inconclusive check when permissions were unavailable.',
-          isDemo: true,
-        ),
-      ];
 }

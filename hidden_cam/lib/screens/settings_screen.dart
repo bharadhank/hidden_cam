@@ -23,7 +23,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   late bool _isReducedMotion;
   late bool _isAudioCues;
   late bool _isHaptic;
-  late bool _onDeviceOnly;
+  late bool _autoSaveHistory;
 
   PermissionStatus _cameraStatus = PermissionStatus.denied;
   PermissionStatus _bluetoothStatus = PermissionStatus.denied;
@@ -58,7 +58,49 @@ class _SettingsScreenState extends State<SettingsScreen>
     _isReducedMotion = _storage.isReducedMotion;
     _isAudioCues = _storage.isAudioCuesEnabled;
     _isHaptic = _storage.isHapticEnabled;
-    _onDeviceOnly = _storage.onDeviceOnly;
+    _autoSaveHistory = _storage.autoSaveHistory;
+  }
+
+  Future<void> _confirmClearAllData() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          'Clear All Local Data?',
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: AppColors.deepForestGreen,
+          ),
+        ),
+        content: const Text(
+          'This removes all saved scan records and documented reports from on-device storage.',
+          style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.mutedCoral,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Clear All'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await _storage.clearAllLocalData();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('All local scans and reports cleared.')),
+      );
+    }
   }
 
   Future<void> _refreshPermissions() async {
@@ -145,32 +187,32 @@ class _SettingsScreenState extends State<SettingsScreen>
                 child: Column(
                   children: [
                     _buildSwitchTile(
-                      icon: Icons.security_rounded,
-                      title: '100% On-Device Processing',
+                      icon: Icons.history_rounded,
+                      title: 'Auto-Save Scan History',
                       subtitle:
-                          'Sensor data never leaves this phone. No remote servers or cloud accounts.',
-                      value: _onDeviceOnly,
+                          'Store completed scan summaries locally on this phone for later review.',
+                      value: _autoSaveHistory,
                       onChanged: (val) async {
-                        await _storage.setOnDeviceOnly(val);
-                        setState(() => _onDeviceOnly = val);
+                        await _storage.setAutoSaveHistory(val);
+                        setState(() => _autoSaveHistory = val);
                       },
                     ),
                     const Divider(height: 1, color: AppColors.outlineLight),
                     const SizedBox(height: 12),
-                    const Row(
+                    Row(
                       children: [
-                        Icon(
+                        const Icon(
                           Icons.enhanced_encryption_rounded,
                           size: 20,
                           color: AppColors.naturalTeal,
                         ),
-                        SizedBox(width: 12),
-                        Expanded(
+                        const SizedBox(width: 12),
+                        const Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Local Storage Sealed',
+                                '100% On-Device Processing',
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,
@@ -178,7 +220,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                 ),
                               ),
                               Text(
-                                'All logs are stored exclusively in app sandboxed storage.',
+                                'All sensor & camera checks stay in app sandboxed storage. Zero cloud servers.',
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: AppColors.textSecondary,
@@ -187,10 +229,23 @@ class _SettingsScreenState extends State<SettingsScreen>
                             ],
                           ),
                         ),
-                        Icon(
-                          Icons.verified_rounded,
-                          size: 18,
-                          color: AppColors.naturalTeal,
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceContainer,
+                            borderRadius: BorderRadius.circular(9999),
+                          ),
+                          child: const Text(
+                            'Always On',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.naturalTeal,
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -284,10 +339,13 @@ class _SettingsScreenState extends State<SettingsScreen>
                     _buildSwitchTile(
                       icon: Icons.volume_up_outlined,
                       title: 'Gentle Audio Guidance',
-                      subtitle: 'Calm audio cues for guided checks.',
+                      subtitle: 'Subtle system click cues when checks complete.',
                       value: _isAudioCues,
                       onChanged: (val) async {
                         await _storage.setAudioCuesEnabled(val);
+                        if (val) {
+                          await SystemSound.play(SystemSoundType.click);
+                        }
                         setState(() => _isAudioCues = val);
                       },
                     ),
@@ -366,6 +424,28 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: _exportPrivacyLogs,
+                    ),
+                    const Divider(height: 1, color: AppColors.outlineLight),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(
+                        Icons.delete_outline_rounded,
+                        color: AppColors.mutedCoral,
+                      ),
+                      title: const Text(
+                        'Clear Local History & Reports',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.deepForestGreen,
+                        ),
+                      ),
+                      subtitle: const Text(
+                        'Remove all saved scans and reports from this device',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: _confirmClearAllData,
                     ),
                   ],
                 ),

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 import '../models/check_execution_result.dart';
@@ -713,16 +714,29 @@ class ScanService extends ChangeNotifier {
   ScanResultModel finalizeAndSave({
     required ScanMethod method,
     required List<CheckExecutionResult> checkResults,
+    String location = 'Inspected Space',
     bool timedOut = false,
   }) {
     _isScanning = false;
+    final cleanLocation =
+        location.trim().isEmpty ? 'Inspected Space' : location.trim();
     final result = ScanEvaluator.evaluate(
       method: method,
       checkResults: checkResults,
+      location: cleanLocation,
       timedOut: timedOut,
     );
     _lastResult = result;
-    StorageService().saveScanResult(result);
+    final storage = StorageService();
+    if (storage.autoSaveHistory) {
+      storage.saveScanResult(result);
+    }
+    if (storage.isAudioCuesEnabled) {
+      SystemSound.play(SystemSoundType.click);
+    }
+    if (storage.isHapticEnabled) {
+      HapticFeedback.lightImpact();
+    }
     notifyListeners();
     return result;
   }

@@ -7,9 +7,7 @@ import '../widgets/rounded_card.dart';
 import '../widgets/safety_tip_card.dart';
 import '../guide/guide.dart';
 import 'scan_method_selection_screen.dart';
-import 'normal_result_screen.dart';
-import 'device_details_screen.dart';
-import 'unable_to_confirm_screen.dart';
+import 'result_screen.dart';
 import 'safety_steps_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -117,12 +115,10 @@ class _HomeScreenState extends State<HomeScreen> {
                           padding: const EdgeInsets.all(12),
                           onTap: () {
                             Navigator.pop(ctx);
-                            Navigator.push(
+                            ResultScreen.open(
                               context,
-                              MaterialPageRoute(
-                                builder: (_) =>
-                                    DeviceDetailsScreen(result: item),
-                              ),
+                              item,
+                              openDeviceDetailsDirectly: true,
                             );
                           },
                           child: Row(
@@ -437,7 +433,35 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
 
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
+
+              if (history.isNotEmpty) ...[
+                Row(
+                  children: [
+                    _QuickStatPill(
+                      label: 'Total Checks',
+                      value: '${history.length}',
+                      color: AppColors.deepForestGreen,
+                      bgColor: AppColors.surfaceContainerLow,
+                    ),
+                    const SizedBox(width: 8),
+                    _QuickStatPill(
+                      label: 'Clear',
+                      value: '${history.where((e) => e.isClean).length}',
+                      color: AppColors.naturalTeal,
+                      bgColor: AppColors.surfaceContainer,
+                    ),
+                    const SizedBox(width: 8),
+                    _QuickStatPill(
+                      label: 'Flagged',
+                      value: '${history.where((e) => e.isFlagged).length}',
+                      color: AppColors.softAmber,
+                      bgColor: AppColors.amberLight,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+              ],
 
               // Section: Quick Safety Check
               Row(
@@ -511,33 +535,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               if (recentScan != null)
                 RoundedCard(
-                  onTap: () {
-                    if (recentScan.type == ScanResultType.possibleIndicator) {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              DeviceDetailsScreen(result: recentScan),
-                        ),
-                      );
-                    } else if (recentScan.type ==
-                        ScanResultType.unableToConfirm) {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              UnableToConfirmScreen(result: recentScan),
-                        ),
-                      );
-                    } else {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => NormalResultScreen(result: recentScan),
-                        ),
-                      );
-                    }
-                  },
+                  onTap: () => ResultScreen.open(
+                    context,
+                    recentScan,
+                    openDeviceDetailsDirectly: true,
+                  ),
                   child: Row(
                     children: [
                       Container(
@@ -717,6 +719,56 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
         );
       },
+    );
+  }
+}
+
+class _QuickStatPill extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color color;
+  final Color bgColor;
+
+  const _QuickStatPill({
+    required this.label,
+    required this.value,
+    required this.color,
+    required this.bgColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          children: [
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondary,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

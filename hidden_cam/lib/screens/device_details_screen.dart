@@ -12,6 +12,62 @@ class DeviceDetailsScreen extends StatelessWidget {
 
   const DeviceDetailsScreen({super.key, required this.result});
 
+  void _showReadingGuideSheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'About Finding #${result.id}',
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.deepForestGreen,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Recorded in ${result.location} using ${result.methodTitle}.',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.deepForestGreen,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Sensor spikes, RTSP streams on smart TVs, or flashlight reflections are indicators only — never standalone proof of a concealed camera. Follow the Safety Steps checklist to inspect calmly in person.',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: AppColors.textSecondary,
+                  height: 1.45,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -25,7 +81,8 @@ class DeviceDetailsScreen extends StatelessWidget {
         actions: [
           IconButton(
             icon: const Icon(Icons.info_outline_rounded, size: 22),
-            onPressed: () {},
+            tooltip: 'About this finding',
+            onPressed: () => _showReadingGuideSheet(context),
           ),
         ],
       ),

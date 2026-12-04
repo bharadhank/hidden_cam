@@ -5,9 +5,7 @@ import '../models/scan_result_model.dart';
 import '../services/storage_service.dart';
 import '../widgets/shield_3d_widget.dart';
 import '../controllers/shield_animation_controller.dart';
-import 'normal_result_screen.dart';
-import 'possible_indicator_screen.dart';
-import 'unable_to_confirm_screen.dart';
+import 'result_screen.dart';
 
 class ProcessingScreen extends StatefulWidget {
   final ScanResultModel result;
@@ -47,29 +45,7 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
 
   void _navigateToResult() {
     if (!mounted) return;
-    Widget destination;
-    switch (widget.result.type) {
-      case ScanResultType.normal:
-        destination = NormalResultScreen(result: widget.result);
-        break;
-      case ScanResultType.possibleIndicator:
-        destination = PossibleIndicatorScreen(result: widget.result);
-        break;
-      case ScanResultType.unableToConfirm:
-        destination = UnableToConfirmScreen(result: widget.result);
-        break;
-    }
-
-    Navigator.pushReplacement(
-      context,
-      PageRouteBuilder(
-        pageBuilder: (ctx, anim, secAnim) => destination,
-        transitionsBuilder: (ctx, anim, secAnim, child) {
-          return FadeTransition(opacity: anim, child: child);
-        },
-        transitionDuration: const Duration(milliseconds: 350),
-      ),
-    );
+    ResultScreen.open(context, widget.result, replace: true);
   }
 
   @override

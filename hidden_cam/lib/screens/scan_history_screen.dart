@@ -5,10 +5,8 @@ import '../models/scan_result_model.dart';
 import '../services/storage_service.dart';
 import '../widgets/rounded_card.dart';
 import '../widgets/empty_state.dart';
-import 'normal_result_screen.dart';
-import 'device_details_screen.dart';
+import 'result_screen.dart';
 import 'report_confirmation_screen.dart';
-import 'unable_to_confirm_screen.dart';
 
 class ScanHistoryScreen extends StatefulWidget {
   const ScanHistoryScreen({super.key});
@@ -498,30 +496,11 @@ class _ScanHistoryScreenState extends State<ScanHistoryScreen> {
 
     return RoundedCard(
       padding: const EdgeInsets.all(16),
-      onTap: () {
-        if (item.isFlagged) {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => DeviceDetailsScreen(result: item),
-            ),
-          );
-        } else if (item.isInconclusive) {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => UnableToConfirmScreen(result: item),
-            ),
-          );
-        } else {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => NormalResultScreen(result: item),
-            ),
-          );
-        }
-      },
+      onTap: () => ResultScreen.open(
+        context,
+        item,
+        openDeviceDetailsDirectly: true,
+      ),
       child: Row(
         children: [
           Container(

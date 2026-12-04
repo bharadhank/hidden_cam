@@ -47,23 +47,17 @@ class StorageService extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool get onDeviceOnly => _prefs?.getBool('onDeviceOnly') ?? true;
+  bool get autoSaveHistory => _prefs?.getBool('autoSaveHistory') ?? true;
 
-  Future<void> setOnDeviceOnly(bool value) async {
-    await _prefs?.setBool('onDeviceOnly', value);
+  Future<void> setAutoSaveHistory(bool value) async {
+    await _prefs?.setBool('autoSaveHistory', value);
     notifyListeners();
   }
-
-  bool get _hasHistoryCleared => _prefs?.getBool('historyCleared') ?? false;
 
   // Scan History
   List<ScanResultModel> getScanHistory() {
     final list = _prefs?.getStringList('scanHistory');
-    if (list == null) {
-      if (_hasHistoryCleared) return [];
-      return List<ScanResultModel>.from(ScanResultModel.initialSampleHistory);
-    }
-    if (list.isEmpty) {
+    if (list == null || list.isEmpty) {
       return [];
     }
     final parsed = <ScanResultModel>[];
@@ -131,6 +125,18 @@ class StorageService extends ChangeNotifier {
     final current = getSavedReports()..removeWhere((item) => item.id == id);
     final stringList = current.map((e) => e.toJson()).toList();
     await _prefs?.setStringList('savedReports', stringList);
+    notifyListeners();
+  }
+
+  Future<void> clearAllReports() async {
+    await _prefs?.setStringList('savedReports', const []);
+    notifyListeners();
+  }
+
+  Future<void> clearAllLocalData() async {
+    await _prefs?.setBool('historyCleared', true);
+    await _prefs?.setStringList('scanHistory', const []);
+    await _prefs?.setStringList('savedReports', const []);
     notifyListeners();
   }
 

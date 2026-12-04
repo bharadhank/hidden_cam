@@ -4,12 +4,14 @@ import 'dart:math' as math;
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../core/theme/app_colors.dart';
 import '../models/check_execution_result.dart';
 import '../models/scan_method.dart';
 import '../services/hardware_scanner_channel.dart';
 import '../services/scan_service.dart';
+import '../services/storage_service.dart';
 import '../widgets/primary_button.dart';
 import 'processing_screen.dart';
 
@@ -17,10 +19,12 @@ enum _VisualStage { none, cameraFlashlight, infrared }
 
 class ActiveScanningScreen extends StatefulWidget {
   final ScanMethod method;
+  final String locationLabel;
 
   const ActiveScanningScreen({
     super.key,
     required this.method,
+    this.locationLabel = 'Inspected Space',
   });
 
   @override
@@ -50,6 +54,7 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
   double _minZoom = 1.0;
   double _maxZoom = 1.0;
   double _currentZoom = 1.0;
+  bool _glintFilterOn = false;
 
   @override
   void initState() {
@@ -389,6 +394,7 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
     final finalResult = _scanService.finalizeAndSave(
       method: widget.method,
       checkResults: List.unmodifiable(_collectedResults),
+      location: widget.locationLabel,
       timedOut: timedOut,
     );
 
@@ -432,22 +438,66 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
     super.dispose();
   }
 
-  int _phaseIndex(int progress) {
-    if (progress < 25) return 0;
-    if (progress < 50) return 1;
-    if (progress < 75) return 2;
-    return 3;
+  Future<void> _handleBackNavigation() async {
+    _scanService.stopScan();
+    await _disposeCamera();
+    if (mounted) {
+      Navigator.pop(context);
+    }
+  }
+
+  List<String> _stepperLabels() {
+    switch (widget.method.type) {
+      case ScanMethodType.multiSpectrum:
+        return const ['Wi-Fi/BLE', 'Magnetic', 'Optical', 'IR', 'Summary'];
+      case ScanMethodType.cameraFlashlight:
+        return const ['Permission', 'Torch & Lens', 'Observe'];
+      case ScanMethodType.infraredCheck:
+        return const ['Permission', 'IR Preview', 'Observe'];
+      case ScanMethodType.magneticSensor:
+        return const ['Sensor', 'Baseline', 'Sweep'];
+      case ScanMethodType.wifiBluetooth:
+        return const ['Permissions', 'Local Wi-Fi', 'BLE Scan'];
+    }
+  }
+
+  int _activeStepIndex(int progress) {
+    switch (widget.method.type) {
+      case ScanMethodType.multiSpectrum:
+        if (_visualStage == _VisualStage.infrared) return 3;
+        if (_visualStage == _VisualStage.cameraFlashlight) return 2;
+        if (progress < 35) return 0;
+        if (progress < 65) return 1;
+        return 4;
+      case ScanMethodType.cameraFlashlight:
+      case ScanMethodType.infraredCheck:
+        if (!_cameraPermissionGranted) return 0;
+        return _cameraInitializing ? 0 : 1;
+      case ScanMethodType.magneticSensor:
+      case ScanMethodType.wifiBluetooth:
+        if (progress < 30) return 0;
+        if (progress < 70) return 1;
+        return 2;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: _scanService,
-      builder: (context, _) {
-        final telemetry = _scanService.currentTelemetry;
-        final activePhase = _phaseIndex(telemetry.progress);
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _handleBackNavigation();
+        }
+      },
+      child: ListenableBuilder(
+        listenable: _scanService,
+        builder: (context, _) {
+          final telemetry = _scanService.currentTelemetry;
+          final stepLabels = _stepperLabels();
+          final activePhase = _activeStepIndex(telemetry.progress);
 
-        return Scaffold(
+          return Scaffold(
           backgroundColor: AppColors.warmCream,
           appBar: AppBar(
             backgroundColor: AppColors.warmCream,
@@ -464,11 +514,7 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
             ),
             leading: IconButton(
               icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-              onPressed: () {
-                _scanService.stopScan();
-                _disposeCamera();
-                Navigator.pop(context);
-              },
+              onPressed: _handleBackNavigation,
             ),
             actions: [
               Container(
@@ -706,8 +752,11 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
 
                   const SizedBox(height: 14),
 
-                  // 4-Phase Progress Stepper
-                  _PhaseStepperStrip(activePhase: activePhase),
+                  // Dynamic Method Progress Stepper
+                  _PhaseStepperStrip(
+                    labels: stepLabels,
+                    activePhase: activePhase,
+                  ),
 
                   const SizedBox(height: 14),
 
@@ -849,7 +898,8 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
             ),
           ),
         );
-      },
+        },
+      ),
     );
   }
 
@@ -938,7 +988,7 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
         ClipRRect(
           borderRadius: BorderRadius.circular(20),
           child: Container(
-            height: 230,
+            height: 290,
             width: double.infinity,
             decoration: BoxDecoration(
               color: const Color(0xFF0E211D),
@@ -957,39 +1007,70 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
                     ? Stack(
                         fit: StackFit.expand,
                         children: [
-                          FittedBox(
-                            fit: BoxFit.cover,
-                            clipBehavior: Clip.hardEdge,
-                            child: SizedBox(
-                              width:
-                                  controller.value.previewSize?.height ?? 300,
-                              height:
-                                  controller.value.previewSize?.width ?? 400,
-                              child: CameraPreview(controller),
+                          ColorFiltered(
+                            colorFilter: _glintFilterOn
+                                ? const ColorFilter.matrix([
+                                    1.45, 0.0, 0.0, 0.0, -35.0,
+                                    0.0, 1.55, 0.0, 0.0, -25.0,
+                                    0.0, 0.0, 1.65, 0.0, -15.0,
+                                    0.0, 0.0, 0.0, 1.0, 0.0,
+                                  ])
+                                : const ColorFilter.mode(
+                                    Colors.transparent,
+                                    BlendMode.dst,
+                                  ),
+                            child: FittedBox(
+                              fit: BoxFit.cover,
+                              clipBehavior: Clip.hardEdge,
+                              child: SizedBox(
+                                width:
+                                    controller.value.previewSize?.height ?? 300,
+                                height:
+                                    controller.value.previewSize?.width ?? 400,
+                                child: CameraPreview(controller),
+                              ),
                             ),
                           ),
                           // Subtle optical alignment reticle
                           Center(
                             child: Container(
-                              width: 120,
-                              height: 120,
+                              width: 132,
+                              height: 132,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 border: Border.all(
                                   color: const Color(0xFF7BE0D6)
-                                      .withValues(alpha: 0.75),
+                                      .withValues(alpha: 0.78),
                                   width: 1.5,
                                 ),
                               ),
                             ),
                           ),
-                          // Torch / Camera switch controls
+                          // Torch / High-Contrast Glint Aid / Camera switch controls
                           Positioned(
                             top: 10,
                             right: 10,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
+                            left: 10,
+                            child: Wrap(
+                              alignment: WrapAlignment.end,
+                              spacing: 6,
+                              runSpacing: 6,
                               children: [
+                                _OverlayControlButton(
+                                  icon: Icons.contrast_rounded,
+                                  label: _glintFilterOn
+                                      ? 'Contrast On'
+                                      : 'Contrast Aid',
+                                  active: _glintFilterOn,
+                                  onTap: () {
+                                    if (StorageService().isHapticEnabled) {
+                                      HapticFeedback.selectionClick();
+                                    }
+                                    setState(
+                                      () => _glintFilterOn = !_glintFilterOn,
+                                    );
+                                  },
+                                ),
                                 if (!isIr)
                                   _OverlayControlButton(
                                     icon: _torchOn
@@ -1001,15 +1082,13 @@ class _ActiveScanningScreenState extends State<ActiveScanningScreen>
                                     active: _torchOn,
                                     onTap: _hasFlash ? _toggleTorch : null,
                                   ),
-                                if (isIr && _cameras.length > 1) ...[
-                                  const SizedBox(width: 6),
+                                if (isIr && _cameras.length > 1)
                                   _OverlayControlButton(
                                     icon: Icons.cameraswitch_rounded,
                                     label: 'Switch Lens',
                                     active: false,
                                     onTap: _switchCamera,
                                   ),
-                                ],
                               ],
                             ),
                           ),
@@ -1376,15 +1455,13 @@ class _TelemetryRow extends StatelessWidget {
 }
 
 class _PhaseStepperStrip extends StatelessWidget {
+  final List<String> labels;
   final int activePhase;
-  static const List<String> _labels = [
-    'Network',
-    'Magnetic',
-    'Optical',
-    'Evaluate',
-  ];
 
-  const _PhaseStepperStrip({required this.activePhase});
+  const _PhaseStepperStrip({
+    required this.labels,
+    required this.activePhase,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1397,7 +1474,7 @@ class _PhaseStepperStrip extends StatelessWidget {
         boxShadow: [AppColors.softShadow],
       ),
       child: Row(
-        children: List.generate(_labels.length, (index) {
+        children: List.generate(labels.length, (index) {
           final isDone = index < activePhase;
           final isCurrent = index == activePhase;
           return Expanded(
@@ -1431,7 +1508,7 @@ class _PhaseStepperStrip extends StatelessWidget {
                       ],
                       Flexible(
                         child: Text(
-                          _labels[index],
+                          labels[index],
                           style: TextStyle(
                             fontSize: 10.5,
                             fontWeight: isCurrent || isDone
@@ -1485,7 +1562,8 @@ class _SignalBarsIndicator extends StatelessWidget {
             );
           }),
         );
-      },
+        },
+      ),
     );
   }
 }

@@ -44,7 +44,11 @@ class _SafetyStepsScreenState extends State<SafetyStepsScreen> {
   ];
 
   void _toggleStep(int index) {
-    if (StorageService().isHapticEnabled) {
+    final storage = StorageService();
+    if (storage.isAudioCuesEnabled) {
+      SystemSound.play(SystemSoundType.click);
+    }
+    if (storage.isHapticEnabled) {
       HapticFeedback.selectionClick();
     }
     setState(() {

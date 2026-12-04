@@ -6,8 +6,9 @@ import '../services/storage_service.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/rounded_card.dart';
 import '../widgets/check_breakdown_card.dart';
-import '../guide/guide.dart';
+import '../widgets/shield_3d_widget.dart';
 import 'device_details_screen.dart';
+import 'main_navigation_shell.dart';
 import 'safety_steps_screen.dart';
 import 'scan_method_selection_screen.dart';
 
@@ -26,6 +27,19 @@ class PossibleIndicatorScreen extends StatelessWidget {
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
           onPressed: () => Navigator.pop(context),
         ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.home_outlined, size: 22),
+            tooltip: 'Return Home',
+            onPressed: () {
+              Navigator.pushAndRemoveUntil(
+                context,
+                MaterialPageRoute(builder: (_) => const MainNavigationShell()),
+                (route) => false,
+              );
+            },
+          ),
+        ],
       ),
       body: SafeArea(
         child: SingleChildScrollView(
