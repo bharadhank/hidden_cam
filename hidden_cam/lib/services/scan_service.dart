@@ -23,7 +23,14 @@ class ScanTelemetry {
   final double? currentMagneticUt;
   final double? baselineMagneticUt;
   final double? deltaMagneticUt;
+  final double? peakMagneticUt;
+  final List<double> magneticHistoryUt;
   final List<DiscoveredDeviceInfo> discoveredDevices;
+  final int opticalFrames;
+  final int opticalPeakLuma;
+  final double opticalAmbientLuma;
+  final int opticalHotspots;
+  final String? opticalAssistHint;
 
   const ScanTelemetry({
     required this.progress,
@@ -36,7 +43,14 @@ class ScanTelemetry {
     this.currentMagneticUt,
     this.baselineMagneticUt,
     this.deltaMagneticUt,
+    this.peakMagneticUt,
+    this.magneticHistoryUt = const [],
     this.discoveredDevices = const [],
+    this.opticalFrames = 0,
+    this.opticalPeakLuma = 0,
+    this.opticalAmbientLuma = 0,
+    this.opticalHotspots = 0,
+    this.opticalAssistHint,
   });
 
   ScanTelemetry copyWith({
@@ -50,7 +64,14 @@ class ScanTelemetry {
     double? currentMagneticUt,
     double? baselineMagneticUt,
     double? deltaMagneticUt,
+    double? peakMagneticUt,
+    List<double>? magneticHistoryUt,
     List<DiscoveredDeviceInfo>? discoveredDevices,
+    int? opticalFrames,
+    int? opticalPeakLuma,
+    double? opticalAmbientLuma,
+    int? opticalHotspots,
+    String? opticalAssistHint,
   }) {
     return ScanTelemetry(
       progress: progress ?? this.progress,
@@ -63,7 +84,14 @@ class ScanTelemetry {
       currentMagneticUt: currentMagneticUt ?? this.currentMagneticUt,
       baselineMagneticUt: baselineMagneticUt ?? this.baselineMagneticUt,
       deltaMagneticUt: deltaMagneticUt ?? this.deltaMagneticUt,
+      peakMagneticUt: peakMagneticUt ?? this.peakMagneticUt,
+      magneticHistoryUt: magneticHistoryUt ?? this.magneticHistoryUt,
       discoveredDevices: discoveredDevices ?? this.discoveredDevices,
+      opticalFrames: opticalFrames ?? this.opticalFrames,
+      opticalPeakLuma: opticalPeakLuma ?? this.opticalPeakLuma,
+      opticalAmbientLuma: opticalAmbientLuma ?? this.opticalAmbientLuma,
+      opticalHotspots: opticalHotspots ?? this.opticalHotspots,
+      opticalAssistHint: opticalAssistHint ?? this.opticalAssistHint,
     );
   }
 }
@@ -111,7 +139,14 @@ class ScanService extends ChangeNotifier {
     double? currentMagneticUt,
     double? baselineMagneticUt,
     double? deltaMagneticUt,
+    double? peakMagneticUt,
+    List<double>? magneticHistoryUt,
     List<DiscoveredDeviceInfo>? discoveredDevices,
+    int? opticalFrames,
+    int? opticalPeakLuma,
+    double? opticalAmbientLuma,
+    int? opticalHotspots,
+    String? opticalAssistHint,
   }) {
     _telemetry = _telemetry.copyWith(
       progress: progress,
@@ -124,7 +159,14 @@ class ScanService extends ChangeNotifier {
       currentMagneticUt: currentMagneticUt,
       baselineMagneticUt: baselineMagneticUt,
       deltaMagneticUt: deltaMagneticUt,
+      peakMagneticUt: peakMagneticUt,
+      magneticHistoryUt: magneticHistoryUt,
       discoveredDevices: discoveredDevices,
+      opticalFrames: opticalFrames,
+      opticalPeakLuma: opticalPeakLuma,
+      opticalAmbientLuma: opticalAmbientLuma,
+      opticalHotspots: opticalHotspots,
+      opticalAssistHint: opticalAssistHint,
     );
     notifyListeners();
   }
@@ -163,6 +205,7 @@ class ScanService extends ChangeNotifier {
     required bool cameraAvailable,
     required bool flashAvailable,
     required bool? userSpottedIndicator,
+    Map<String, String>? measuredReadings,
     String? errorMessage,
   }) {
     final String checkId = isInfrared ? 'infrared' : 'camera_flashlight';
@@ -194,6 +237,12 @@ class ScanService extends ChangeNotifier {
       );
     }
 
+    final mergedReadings = <String, String>{
+      'flashAvailable': flashAvailable ? 'Yes' : 'No',
+      'band': isInfrared ? 'Near-IR Visual' : 'Optical Reflection',
+      if (measuredReadings != null) ...measuredReadings,
+    };
+
     if (userSpottedIndicator == null) {
       return CheckExecutionResult(
         checkId: checkId,
@@ -201,8 +250,15 @@ class ScanService extends ChangeNotifier {
         status: CheckExecutionStatus.skipped,
         summary: errorMessage ?? 'Visual camera inspection was not completed.',
         limitationNote: limitation,
+        readings: mergedReadings,
       );
     }
+
+    final String? framesStr = mergedReadings['framesAnalyzed'];
+    final String frameSuffix =
+        framesStr != null && framesStr != '0'
+            ? ' ($framesStr live frames analyzed; peak luma ${mergedReadings['peakLuma'] ?? '-'}/255)'
+            : '';
 
     if (userSpottedIndicator) {
       return CheckExecutionResult(
@@ -210,13 +266,10 @@ class ScanService extends ChangeNotifier {
         title: title,
         status: CheckExecutionStatus.indicatorNoted,
         summary: isInfrared
-            ? 'User observed a pulsing or unusual light point via camera preview.'
-            : 'User observed a concentrated lens-like reflection during flashlight sweep.',
+            ? 'User observed a pulsing or unusual light point via camera preview$frameSuffix.'
+            : 'User observed a concentrated lens-like reflection during flashlight sweep$frameSuffix.',
         limitationNote: limitation,
-        readings: {
-          'flashAvailable': flashAvailable ? 'Yes' : 'No',
-          'band': isInfrared ? 'Near-IR Visual' : 'Optical Reflection',
-        },
+        readings: mergedReadings,
       );
     }
 
@@ -229,12 +282,10 @@ class ScanService extends ChangeNotifier {
       title: title,
       status: CheckExecutionStatus.completedNormal,
       summary: isInfrared
-          ? 'Camera-based IR visual check completed with no pulsing IR light spotted.'
-          : 'Camera visual sweep completed$flashNote; no suspicious lens reflection noted.',
+          ? 'Camera-based IR visual check completed with no pulsing IR light spotted$frameSuffix.'
+          : 'Camera visual sweep completed$flashNote; no suspicious lens reflection noted$frameSuffix.',
       limitationNote: limitation,
-      readings: {
-        'flashAvailable': flashAvailable ? 'Yes' : 'No',
-      },
+      readings: mergedReadings,
     );
   }
 
@@ -286,9 +337,11 @@ class ScanService extends ChangeNotifier {
     final completer = Completer<CheckExecutionResult>();
     final List<double> samples = [];
     final List<double> baselineWindow = [];
+    final List<double> historyWindow = [];
     double? baselineUt;
     double maxDeltaUt = 0.0;
     double peakUt = 0.0;
+    double minUt = double.infinity;
     int sustainedHighCount = 0;
     final DateTime startedAt = DateTime.now();
 
@@ -334,12 +387,15 @@ class ScanService extends ChangeNotifier {
         return;
       }
 
-      // Sustained variation >= 35 µT above calibrated baseline warrants a closer look
+      // Sustained variation >= 32 µT above calibrated baseline warrants a closer look
       final bool isSignificantVariation =
-          sustainedHighCount >= 4 && maxDeltaUt >= 35.0;
+          sustainedHighCount >= 3 && maxDeltaUt >= 32.0;
 
+      final double avgUt = samples.reduce((a, b) => a + b) / samples.length;
       final readings = <String, String>{
         'baselineUt': '${resolvedBaseline.toStringAsFixed(1)} µT',
+        'minUt': '${minUt.toStringAsFixed(1)} µT',
+        'avgUt': '${avgUt.toStringAsFixed(1)} µT',
         'peakUt': '${peakUt.toStringAsFixed(1)} µT',
         'peakDeltaUt': '${maxDeltaUt.toStringAsFixed(1)} µT',
         'samples': '${samples.length}',
@@ -351,6 +407,8 @@ class ScanService extends ChangeNotifier {
         magneticStatus:
             '${samples.last.toStringAsFixed(1)} µT (Δ ${maxDeltaUt.toStringAsFixed(1)} µT)',
         deltaMagneticUt: maxDeltaUt,
+        peakMagneticUt: peakUt,
+        magneticHistoryUt: List.unmodifiable(historyWindow),
       );
 
       if (isSignificantVariation) {
@@ -404,7 +462,12 @@ class ScanService extends ChangeNotifier {
             (event.x * event.x) + (event.y * event.y) + (event.z * event.z),
           );
           samples.add(magnitude);
+          historyWindow.add(magnitude);
+          if (historyWindow.length > 36) {
+            historyWindow.removeAt(0);
+          }
           if (magnitude > peakUt) peakUt = magnitude;
+          if (magnitude < minUt) minUt = magnitude;
 
           final elapsedMs =
               DateTime.now().difference(startedAt).inMilliseconds;
@@ -418,7 +481,7 @@ class ScanService extends ChangeNotifier {
           } else {
             final delta = (magnitude - baselineUt!).abs();
             if (delta > maxDeltaUt) maxDeltaUt = delta;
-            if (delta >= 35.0) {
+            if (delta >= 32.0) {
               sustainedHighCount++;
             }
           }
@@ -440,6 +503,8 @@ class ScanService extends ChangeNotifier {
             baselineMagneticUt: baselineUt,
             deltaMagneticUt:
                 baselineUt == null ? 0.0 : (magnitude - baselineUt!).abs(),
+            peakMagneticUt: peakUt,
+            magneticHistoryUt: List.unmodifiable(historyWindow),
           );
         },
         onError: (Object err) {
@@ -716,6 +781,7 @@ class ScanService extends ChangeNotifier {
     required List<CheckExecutionResult> checkResults,
     String location = 'Inspected Space',
     bool timedOut = false,
+    bool stoppedEarly = false,
   }) {
     _isScanning = false;
     final cleanLocation =
@@ -725,6 +791,7 @@ class ScanService extends ChangeNotifier {
       checkResults: checkResults,
       location: cleanLocation,
       timedOut: timedOut,
+      stoppedEarly: stoppedEarly,
     );
     _lastResult = result;
     final storage = StorageService();

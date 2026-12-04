@@ -43,6 +43,7 @@ class MainActivity : FlutterActivity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newCachedThreadPool()
+    private val isActivityDestroyed = AtomicBoolean(false)
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -215,9 +216,10 @@ class MainActivity : FlutterActivity() {
         val activeListeners = Collections.synchronizedList(mutableListOf<NsdManager.DiscoveryListener>())
         val resolveQueue = ConcurrentLinkedQueue<Pair<String, NsdServiceInfo>>()
         val isResolving = AtomicBoolean(false)
+        val discoveryStopped = AtomicBoolean(false)
 
         fun processNextResolve() {
-            if (nsdManager == null) return
+            if (nsdManager == null || discoveryStopped.get() || isActivityDestroyed.get()) return
             if (!isResolving.compareAndSet(false, true)) return
             val next = resolveQueue.poll()
             if (next == null) {
@@ -265,6 +267,7 @@ class MainActivity : FlutterActivity() {
                 val listener = object : NsdManager.DiscoveryListener {
                     override fun onDiscoveryStarted(regType: String) {}
                     override fun onServiceFound(service: NsdServiceInfo) {
+                        if (discoveryStopped.get()) return
                         val key = "nsd:${service.serviceName}:${service.serviceType}"
                         val isStreaming = service.serviceType.contains("rtsp", ignoreCase = true)
                         discoveredDevices.putIfAbsent(
@@ -295,60 +298,71 @@ class MainActivity : FlutterActivity() {
 
         // 2. Bounded parallel /24 subnet reachability + RTSP/HTTP port check (.1..254)
         val probePool = Executors.newFixedThreadPool(64)
+        val targets = linkedSetOf<String>()
+        if (gatewayIp != null) targets.add(gatewayIp)
         if (localIp != null) {
             val parts = localIp.split(".")
             if (parts.size == 4) {
                 val prefix = "${parts[0]}.${parts[1]}.${parts[2]}"
-                val targets = (1..254).map { "$prefix.$it" }.toMutableSet()
-                if (gatewayIp != null) targets.add(gatewayIp)
+                for (host in 1..254) {
+                    targets.add("$prefix.$host")
+                }
                 targets.remove(localIp)
+            }
+        }
 
-                val latch = CountDownLatch(targets.size)
-                for (ip in targets) {
-                    probePool.execute {
-                        try {
-                            val reachable = InetAddress.getByName(ip).isReachable(90)
-                            val hasRtsp = isPortOpen(ip, 554, 80) || isPortOpen(ip, 8554, 80)
-                            val hasWeb = if (!reachable && !hasRtsp) {
-                                isPortOpen(ip, 80, 75) || isPortOpen(ip, 8080, 75)
-                            } else {
-                                false
-                            }
-
-                            if (reachable || hasRtsp || hasWeb) {
-                                val label = when {
-                                    ip == gatewayIp -> "Local Gateway / Router"
-                                    hasRtsp -> "Network Media / RTSP Host"
-                                    else -> "Active Local Host"
-                                }
-                                val category = when {
-                                    ip == gatewayIp -> "Router / Gateway"
-                                    hasRtsp -> "Streaming service (RTSP)"
-                                    else -> "Local device"
-                                }
-                                discoveredDevices.putIfAbsent(
-                                    "ip:$ip",
-                                    mapOf(
-                                        "name" to label,
-                                        "address" to ip,
-                                        "type" to if (hasRtsp) "RTSP port open" else "LAN host",
-                                        "category" to category,
-                                        "isStreamingService" to hasRtsp,
-                                    ),
-                                )
-                            }
-                        } catch (_: Exception) {
-                        } finally {
-                            latch.countDown()
+        if (targets.isNotEmpty()) {
+            val latch = CountDownLatch(targets.size)
+            for (ip in targets) {
+                probePool.execute {
+                    try {
+                        val reachable = InetAddress.getByName(ip).isReachable(90)
+                        val hasRtsp = isPortOpen(ip, 554, 80) ||
+                            isPortOpen(ip, 8554, 80) ||
+                            isPortOpen(ip, 10554, 70)
+                        val hasWeb = if (!reachable && !hasRtsp) {
+                            isPortOpen(ip, 80, 75) ||
+                                isPortOpen(ip, 8080, 75) ||
+                                isPortOpen(ip, 8000, 70) ||
+                                isPortOpen(ip, 8888, 70)
+                        } else {
+                            false
                         }
+
+                        if (reachable || hasRtsp || hasWeb) {
+                            val label = when {
+                                ip == gatewayIp -> "Local Gateway / Router"
+                                hasRtsp -> "Network Media / RTSP Host"
+                                else -> "Active Local Host"
+                            }
+                            val category = when {
+                                ip == gatewayIp -> "Router / Gateway"
+                                hasRtsp -> "Streaming service (RTSP)"
+                                else -> "Local device"
+                            }
+                            discoveredDevices.putIfAbsent(
+                                "ip:$ip",
+                                mapOf(
+                                    "name" to label,
+                                    "address" to ip,
+                                    "type" to if (hasRtsp) "RTSP port open" else "LAN host",
+                                    "category" to category,
+                                    "isStreamingService" to hasRtsp,
+                                ),
+                            )
+                        }
+                    } catch (_: Exception) {
+                    } finally {
+                        latch.countDown()
                     }
                 }
-                latch.await(2600, TimeUnit.MILLISECONDS)
             }
+            latch.await(2600, TimeUnit.MILLISECONDS)
         } else {
-            Thread.sleep(1800)
+            Thread.sleep(1600)
         }
         probePool.shutdownNow()
+        discoveryStopped.set(true)
 
         if (nsdManager != null) {
             for (listener in activeListeners) {
@@ -358,6 +372,12 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+
+        val sortedDevices = discoveredDevices.values.sortedWith(
+            compareByDescending<Map<String, Any?>> { it["isStreamingService"] == true }
+                .thenByDescending { (it["category"] as? String)?.contains("Gateway") == true }
+                .thenBy { (it["address"] as? String) ?: "" }
+        )
 
         val bandLabel = when {
             frequencyMhz >= 4900 -> "5.0 GHz"
@@ -372,8 +392,8 @@ class MainActivity : FlutterActivity() {
             "gatewayIp" to (gatewayIp ?: "Unavailable"),
             "frequencyMhz" to frequencyMhz,
             "bandLabel" to bandLabel,
-            "deviceCount" to discoveredDevices.size,
-            "devices" to discoveredDevices.values.toList(),
+            "deviceCount" to sortedDevices.size,
+            "devices" to sortedDevices,
         )
     }
 
@@ -509,17 +529,22 @@ class MainActivity : FlutterActivity() {
                 scanner.stopScan(callback)
             } catch (_: Exception) {
             }
+            if (isActivityDestroyed.get()) return@postDelayed
+            val sortedBle = foundDevices.values.sortedByDescending {
+                (it["rssi"] as? Int) ?: -120
+            }
             methodResult.success(
                 mapOf(
                     "status" to "ok",
-                    "deviceCount" to foundDevices.size,
-                    "devices" to foundDevices.values.toList(),
+                    "deviceCount" to sortedBle.size,
+                    "devices" to sortedBle,
                 ),
             )
         }, 3500L)
     }
 
     override fun onDestroy() {
+        isActivityDestroyed.set(true)
         ioExecutor.shutdownNow()
         super.onDestroy()
     }

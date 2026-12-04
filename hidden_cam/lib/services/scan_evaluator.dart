@@ -8,6 +8,7 @@ class ScanEvaluator {
     required List<CheckExecutionResult> checkResults,
     String location = 'Inspected Space',
     bool timedOut = false,
+    bool stoppedEarly = false,
   }) {
     final now = DateTime.now();
     final id = 'SL-${(now.millisecondsSinceEpoch % 9000) + 1000}';
@@ -51,16 +52,22 @@ class ScanEvaluator {
       );
     }
 
-    // 2. Unable to confirm if no checks completed, timed out with zero data,
-    //    or multi-spectrum had fewer than 2 completed checks
+    // 2. Unable to confirm if no checks completed, timed out, or stopped early
+    //    before required checks completed.
     final bool insufficientMulti =
         method.type == ScanMethodType.multiSpectrum &&
-            completedChecks.length < 2;
+            (completedChecks.length < 2 ||
+                (stoppedEarly && completedChecks.length < 4));
 
-    if (completedChecks.isEmpty || timedOut || insufficientMulti) {
-      final reasonText = incompleteChecks.isNotEmpty
-          ? 'Could not complete all checks (${completedChecks.length}/${checkResults.length} completed).'
-          : 'Insufficient device readings collected.';
+    if (completedChecks.isEmpty ||
+        timedOut ||
+        insufficientMulti ||
+        (stoppedEarly && completedChecks.isEmpty)) {
+      final reasonText = stoppedEarly
+          ? 'Scan stopped before all checks finished (${completedChecks.length}/${checkResults.length} completed).'
+          : incompleteChecks.isNotEmpty
+              ? 'Could not complete all checks (${completedChecks.length}/${checkResults.length} completed).'
+              : 'Insufficient device readings collected.';
 
       return ScanResultModel(
         id: id,
