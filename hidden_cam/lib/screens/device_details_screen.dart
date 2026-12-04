@@ -4,7 +4,6 @@ import '../models/scan_result_model.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/rounded_card.dart';
 import '../widgets/check_breakdown_card.dart';
-import '../guide/guide.dart';
 import 'safety_steps_screen.dart';
 import 'report_screen.dart';
 
