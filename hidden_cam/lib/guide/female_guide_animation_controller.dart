@@ -25,10 +25,9 @@ class FemaleGuideAnimationController extends ChangeNotifier {
   FemaleGuideAnimationController({
     GuideAnimationState initialState = GuideAnimationState.idle,
     String? initialSpeechText,
-    bool isReducedMotion = false,
+    this._isReducedMotion = false,
   })  : _state = initialState,
-        _speechText = initialSpeechText,
-        _isReducedMotion = isReducedMotion;
+        _speechText = initialSpeechText;
 
   /// Update the speech text shown in the guide's companion dialog bubble.
   void setSpeechText(String? text) {
