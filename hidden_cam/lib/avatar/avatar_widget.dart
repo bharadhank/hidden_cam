@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_3d_controller/flutter_3d_controller.dart';
+import '../core/theme/app_colors.dart';
 import 'avatar_controller.dart';
 
-class SafeLensAvatar extends StatefulWidget {
+class SafeLensAvatar extends StatelessWidget {
   final SafeLensAvatarController avatarController;
   final double height;
   final bool enableTouch;
@@ -15,33 +15,26 @@ class SafeLensAvatar extends StatefulWidget {
   });
 
   @override
-  State<SafeLensAvatar> createState() => _SafeLensAvatarState();
-}
-
-class _SafeLensAvatarState extends State<SafeLensAvatar> {
-  @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: widget.height,
+      height: height,
       width: double.infinity,
-      child: Flutter3DViewer(
-        src: 'assets/avatar/safelens_avatar.glb',
-        controller: widget.avatarController.controller,
-        enableTouch: widget.enableTouch,
-        activeGestureInterceptor: true,
-        progressBarColor: Colors.transparent,
-        onProgress: (double progress) {
-          debugPrint(
-            'Avatar loading: '
-            '${(progress * 100).toStringAsFixed(0)}%',
-          );
-        },
-        onLoad: (String modelAddress) {
-          debugPrint('SafeLens avatar loaded: $modelAddress');
-        },
-        onError: (String error) {
-          debugPrint('SafeLens avatar error: $error');
-        },
+      child: Center(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: AppColors.outlineLight),
+            ),
+            child: Image.asset(
+              'assets/images/screen_7.jpg',
+              height: height,
+              fit: BoxFit.cover,
+              alignment: Alignment.topCenter,
+            ),
+          ),
+        ),
       ),
     );
   }

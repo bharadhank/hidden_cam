@@ -186,7 +186,7 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
                     SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Visual animation represents mathematical signal filtering. It is not real-time surveillance.',
+                        'Signal filtering runs locally on-device. No live camera or audio feeds are stored.',
                         style: TextStyle(
                           fontSize: 11,
                           color: AppColors.textTertiary,

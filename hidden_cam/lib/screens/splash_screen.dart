@@ -174,11 +174,11 @@ class _SplashScreenState extends State<SplashScreen>
                     children: [
                       CircleAvatar(
                         radius: 9,
-                        backgroundImage: AssetImage('assets/images/female_guide_fallback.jpg'),
+                        backgroundImage: AssetImage('assets/images/screen_7.jpg'),
                       ),
                       SizedBox(width: 6),
                       Text(
-                        'Guided by Aria • 3D Female Companion',
+                        'Guided by Aria • Safety Companion',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,

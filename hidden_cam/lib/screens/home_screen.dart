@@ -223,7 +223,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                               const SizedBox(height: 8),
                               const Text(
-                                'Tap Aria to wave',
+                                'Meet Aria',
                                 style: TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.w700,
@@ -233,7 +233,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                               const SizedBox(height: 4),
                               const Text(
-                                'Your friendly 3D companion is on standby to help you perform non-invasive checks.',
+                                'Your friendly safety companion is ready to guide you through non-invasive checks.',
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: AppColors.textSecondary,
@@ -243,23 +243,17 @@ class _HomeScreenState extends State<HomeScreen> {
                             ],
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        // 3D Avatar with subtle idle animation beside the primary Scan action
+                        const SizedBox(width: 12),
+                        // Static Aria Guide portrait beside the primary Scan action
                         Expanded(
                           flex: 5,
-                          child: GestureDetector(
-                            onTap: () {
-                              _ariaGuideController.greeting();
-                              _ariaGuideController.setSpeechText("Hello! Let's ensure your space is peaceful.");
-                            },
-                            child: SizedBox(
-                              height: 150,
-                              child: FemaleGuide3DWidget(
-                                controller: _ariaGuideController,
-                                height: 150,
-                                enableTouch: false,
-                                showSpeechBubble: false,
-                              ),
+                          child: SizedBox(
+                            height: 148,
+                            child: FemaleGuide3DWidget(
+                              controller: _ariaGuideController,
+                              height: 148,
+                              enableTouch: false,
+                              showSpeechBubble: false,
                             ),
                           ),
                         ),
